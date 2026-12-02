@@ -492,7 +492,7 @@ async function viewSuppliers() {
     const rows = list.filter((s) => (!fr || s.summary.risk === fr) && matchDept(s, fd) &&
       (!q || [s.name, s.category, ...s.domains, ...(s.owners || []).flatMap((o) => [o.label, o.owner_name])].join(" ").toLocaleLowerCase("tr").includes(q)));
     document.getElementById("tb").innerHTML = rows.length ? rows.map((s) => `<tr>
-      <td><a href="#/tedarikci/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.country || "")}</div></td>
+      <td><a href="#/tedarikci/${s.id}"><b>${esc(s.name)}</b></a>${s.demo ? ` <span class="badge b-warn">demo</span>` : ""}<div class="small muted">${esc(s.country || "")}</div></td>
       <td>${esc(s.category || "—")}</td><td class="small">${ownerChips(s.owners)}</td><td>${esc(s.criticality)}</td>
       <td><div class="chips">${s.domains.map((d) => `<span class="chip">${esc(d)}</span>`).join("") || `<span class="muted">—</span>`}</div></td>
       <td>${num(s.summary.audit_score)} ${s.summary.audit_decision ? decisionBadge(s.summary.audit_decision) : ratingBadge(s.summary.audit_rating)}</td><td>${gradeBox(s.summary.intel_grade)}</td>
@@ -562,7 +562,7 @@ async function viewSupplier(id, tab = "ozet") {
     !(k === "bildirimler" && !can("notify:send")) && !(k === "istihbarat" && isSupplier()) && !(k === "sozlesmeler" && !can("contract:read")));
   $app.innerHTML = `
   <div class="page-head"><div><div class="small"><a href="#/tedarikciler">← Tedarikçiler</a></div>
-    <h1>${esc(s.name)}</h1><div class="muted">${esc([s.category, s.country, s.tier_name].filter(Boolean).join(" · ") || "—")} · Kritiklik: <b>${esc(s.criticality)}</b> · ${statusBadge(s.status)}${s.owners && s.owners.length ? ` · Sahip: <b>${esc(s.owners[0].label)}</b>${s.owners[0].owner_name ? ` (${esc(s.owners[0].owner_name)})` : ""}` : ""}</div></div>
+    <h1>${esc(s.name)}${s.demo ? ` <span class="badge b-warn" title="Rastgele üretilmiş demo veri">demo</span>` : ""}</h1><div class="muted">${esc([s.category, s.country, s.tier_name].filter(Boolean).join(" · ") || "—")} · Kritiklik: <b>${esc(s.criticality)}</b> · ${statusBadge(s.status)}${s.owners && s.owners.length ? ` · Sahip: <b>${esc(s.owners[0].label)}</b>${s.owners[0].owner_name ? ` (${esc(s.owners[0].owner_name)})` : ""}` : ""}</div></div>
     <div class="actions">${["aktif", "askıda"].includes(s.status) ? `<button id="offb" data-perm="supplier:write">Çıkarma sürecini başlat</button>` : ""}<button id="edit" data-perm="supplier:write">Düzenle</button><a class="btn" href="#/rapor/${s.id}" data-perm="report:read">Rapor</a><button id="newSelf" data-perm="audit:write">Öz-değerlendirme gönder</button><button class="primary" id="newAudit" data-perm="audit:write">+ Denetim planla</button></div></div>
   <div class="kpis">
     <div class="kpi"><div class="l">Risk seviyesi</div><div class="v">${riskBadge(sm.risk)}</div></div>
@@ -1506,6 +1506,29 @@ async function viewReport(id) {
 // ================================================================ KULLANICILAR & SEVİYELER
 const ROLE_TR = { admin: "Yönetici", auditor: "Denetçi", supplier: "Tedarikçi", viewer: "İzleyici" };
 
+async function demoModal() {
+  const st = await api("/api/demo-data");
+  modal(`<h2>Demo veri</h2>
+    <div class="small" style="margin-bottom:10px">Gerçek firma adlarıyla (${st.companies.map(esc).join(", ")}) <b>rastgele</b> denetim, bulgu, CAPA, sertifika, sözleşme,
+      risk puanı, sahiplik ve öz-değerlendirme kayıtları üretir. Sistemi doluyken görmek içindir; <b>gerçek denetim sonucu değildir</b>.
+      Kayıtlar "DEMO" notu ve <span class="badge b-warn">demo</span> etiketiyle işaretlenir, tek tıkla silinir. Belgeler gerçek sertifika değil, yer tutucu dosyadır.</div>
+    <div class="card" style="background:var(--muted-bg)">Şu an <b id="dcnt">${st.count}</b> demo tedarikçi var.</div>
+    <div class="small muted">Dış İstihbarat taraması uydurulmaz; isterseniz tedarikçinin "Dış İstihbarat" sekmesinden gerçek (pasif) tarama yapabilirsiniz.</div>
+    <div class="actions" style="justify-content:flex-end;margin-top:12px"><button class="danger" id="ddel" ${st.count ? "" : "disabled"}>Demo veriyi sil</button>
+      <button class="primary" id="dgen">${st.count ? "Yeniden üret" : "Demo veri üret"}</button><button onclick="closeModal()">Kapat</button></div>`, (box) => {
+    box.querySelector("#dgen").onclick = async (e) => {
+      e.target.disabled = true; e.target.innerHTML = `<span class="spinner"></span> Üretiliyor…`;
+      try { const r = await api("/api/demo-data", { method: "POST", body: {} }); closeModal();
+        toast(`${r.suppliers} tedarikçi, ${r.audits} denetim, ${r.findings} bulgu, ${r.capa} CAPA üretildi.`, 6000); location.hash = "#/"; router(); }
+      catch (err) { toast(err.message, 6000); e.target.disabled = false; e.target.textContent = "Demo veri üret"; }
+    };
+    box.querySelector("#ddel").onclick = async () => {
+      if (!confirm("Tüm demo tedarikçiler ve bağlı kayıtları silinsin mi?")) return;
+      try { const r = await api("/api/demo-data", { method: "DELETE" }); closeModal(); toast(`${r.removed} demo tedarikçi silindi.`); router(); } catch (err) { toast(err.message); }
+    };
+  });
+}
+
 async function testAccountsModal() {
   const draw = (list, pw) => {
     document.getElementById("tab-b").innerHTML = `
@@ -1538,7 +1561,7 @@ async function testAccountsModal() {
 async function viewUsers() {
   const [users, sups, tiers] = await Promise.all([api("/api/users"), api("/api/suppliers"), api("/api/supplier-tiers")]);
   $app.innerHTML = `<div class="page-head"><div><h1>Kullanıcılar</h1><div class="muted">Roller: <b>Yönetici</b> her şey · <b>Denetçi</b> denetim, bulgu, CAPA onayı · <b>İzleyici</b> salt okunur · <b>Tedarikçi</b> yalnızca kendi firmasının kayıtları ve CAPA girişi</div></div>
-    <div class="actions"><button id="tacc">Test hesapları</button><button class="primary" id="nu">+ Kullanıcı</button></div></div>
+    <div class="actions"><button id="demo">Demo veri</button><button id="tacc">Test hesapları</button><button class="primary" id="nu">+ Kullanıcı</button></div></div>
   <div class="card"><div class="table-wrap"><table><thead><tr><th>Ad</th><th>E-posta</th><th>Rol</th><th>Tedarikçi</th><th>Son giriş</th><th>Durum</th><th></th></tr></thead><tbody>
   ${users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.email.endsWith("@test.local") ? ` <span class="badge b-warn">test</span>` : ""}</td><td>${esc(u.email)}</td><td>${esc(ROLE_TR[u.role] || u.role)}</td><td>${esc(u.supplier_name || "—")}</td>
     <td class="small">${fmtDT(u.last_login_at)}</td><td>${u.active ? `<span class="badge b-ok">aktif</span>` : `<span class="badge">pasif</span>`}</td>
@@ -1581,6 +1604,7 @@ async function viewUsers() {
   });
   document.getElementById("nu").onclick = () => userForm();
   document.getElementById("tacc").onclick = testAccountsModal;
+  document.getElementById("demo").onclick = demoModal;
   document.getElementById("nt").onclick = () => tierForm();
   $app.querySelectorAll("[data-u]").forEach((b) => (b.onclick = () => userForm(users.find((u) => u.id == b.dataset.u))));
   $app.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => tierForm(tiers.find((t) => t.id == b.dataset.t))));

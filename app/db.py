@@ -536,6 +536,7 @@ MIGRATIONS = {
         "webhook_url": "TEXT",
         "webhook_secret": "TEXT",                # HMAC-SHA256 imza anahtarı
         "auto_notify": "INTEGER NOT NULL DEFAULT 0",
+        "demo": "INTEGER NOT NULL DEFAULT 0",    # demo veri (topluca silinebilir)
     },
     "evidence_files": {"contract_id": "INTEGER REFERENCES contracts(id) ON DELETE CASCADE",
                        "ocr_text": "TEXT", "ocr_fields": "TEXT", "ocr_at": "TEXT"},   # yerel OCR sonucu

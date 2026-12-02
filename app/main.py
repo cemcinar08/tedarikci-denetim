@@ -18,7 +18,7 @@ from . import checklist as cl
 from .db import get_db, init_db, row, rows
 from .intel.scanner import normalize_domain, scan_domain
 from . import notify
-from . import ai_review, assessments, capa, events, evidence, exceptions, importer, lifecycle, ocr, ownership, risk, scheduler, sso, summary, ticketing
+from . import ai_review, assessments, capa, demo, events, evidence, exceptions, importer, lifecycle, ocr, ownership, risk, scheduler, sso, summary, ticketing
 from .reports import api as reports_api
 from . import template_store as ts
 from . import templates_engine as eng
@@ -756,6 +756,7 @@ app.include_router(sso.router)
 app.include_router(ai_review.router)
 app.include_router(ocr.router)
 app.include_router(ownership.router)
+app.include_router(demo.router)
 app.include_router(reports_api.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

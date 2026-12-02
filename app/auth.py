@@ -119,6 +119,7 @@ PERMS: list[tuple[str, str, Optional[str]]] = [
     ("GET", r"/api/tickets", "ticket:read"), ("POST", r"/api/tickets", "finding:write"), ("POST", rf"/api/tickets/{_R}/sync", "finding:write"),
     ("GET", r"/api/test-accounts", "user:manage"), ("POST", r"/api/test-accounts", "user:manage"),
     ("DELETE", r"/api/test-accounts", "user:manage"),
+    ("GET", r"/api/demo-data", "user:manage"), ("POST", r"/api/demo-data", "user:manage"), ("DELETE", r"/api/demo-data", "user:manage"),
     ("GET", r"/api/roles", "user:manage"), ("GET", r"/api/audit-logs", "auditlog:read"),
 ]
 _COMPILED = [(m, re.compile(f"^{p}$"), perm) for m, p, perm in PERMS]
