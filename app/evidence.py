@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -77,15 +77,15 @@ def _resolve_owner(db, supplier_id, audit_id, question_id, capa_id) -> int:
 
 
 @router.post("/api/evidence", status_code=201)
-async def upload(file: UploadFile = File(...), kind: Literal["kanıt", "sertifika", "sözleşme"] = Form("kanıt"),
+async def upload(background: BackgroundTasks, file: UploadFile = File(...), kind: Literal["kanıt", "sertifika", "sözleşme"] = Form("kanıt"),
                  title: Optional[str] = Form(None), supplier_id: Optional[int] = Form(None),
                  audit_id: Optional[int] = Form(None), question_id: Optional[str] = Form(None),
                  capa_id: Optional[int] = Form(None), expires_at: Optional[str] = Form(None),
                  contract_id: Optional[int] = Form(None)):
     if expires_at and not DATE_RE.match(expires_at):
         raise HTTPException(422, "Bitiş tarihi YYYY-AA-GG biçiminde olmalı.")
-    if kind == "sertifika" and not expires_at:
-        raise HTTPException(422, "Sertifika için geçerlilik bitiş tarihi (expires_at) gerekli.")
+    if kind == "sertifika" and not expires_at and Path(file.filename or "").suffix.lower() not in {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp"}:
+        raise HTTPException(422, "Sertifika için geçerlilik bitiş tarihi gerekli (PDF/görüntü yüklerseniz belgeden okunur).")
     if question_id and not audit_id:
         raise HTTPException(422, "Soru kanıtı için audit_id gerekli.")
     ext = Path(file.filename or "").suffix.lower()
@@ -138,7 +138,11 @@ async def upload(file: UploadFile = File(...), kind: Literal["kanıt", "sertifik
             db.execute("INSERT INTO capa_events (capa_id, user_id, actor, action, comment) VALUES (?,?,?,?,?)",
                        (capa_id, u.get("id"), u.get("name"), "kanıt eklendi", safe_name(file.filename)))
         auth.log("evidence.upload", "evidence", eid, {"supplier_id": sid, "kind": kind, "size": size}, db=db)
-        return _get(db, eid)
+        out = _get(db, eid)
+    if kind == "sertifika" and ext in {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp"}:
+        from .ocr import auto_ocr
+        background.add_task(auto_ocr, eid)      # yerel OCR; belge dışarı çıkmaz
+    return out
 
 
 def _get(db, eid: int) -> dict:
@@ -168,6 +172,9 @@ def list_evidence(supplier_id: Optional[int] = None, audit_id: Optional[int] = N
         out = rows(db.execute(q + w + " ORDER BY e.id DESC", p + wp).fetchall())
     for e in out:
         e.pop("stored_name", None)
+        e.pop("ocr_text", None)
+        e["ocr_done"] = bool(e.pop("ocr_at", None))
+        e.pop("ocr_fields", None)
         e["cert_status"] = cert_status(e["expires_at"]) if e["kind"] == "sertifika" else None
     return out
 

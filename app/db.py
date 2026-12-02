@@ -512,7 +512,8 @@ MIGRATIONS = {
         "webhook_secret": "TEXT",                # HMAC-SHA256 imza anahtarı
         "auto_notify": "INTEGER NOT NULL DEFAULT 0",
     },
-    "evidence_files": {"contract_id": "INTEGER REFERENCES contracts(id) ON DELETE CASCADE"},
+    "evidence_files": {"contract_id": "INTEGER REFERENCES contracts(id) ON DELETE CASCADE",
+                       "ocr_text": "TEXT", "ocr_fields": "TEXT", "ocr_at": "TEXT"},   # yerel OCR sonucu
     "webhook_subscriptions": {"format": "TEXT NOT NULL DEFAULT 'json'"},   # json / slack / teams
     "findings": {
         "question_id": "TEXT",                   # denetimdeki soru (denetim kaynaklı bulgular)

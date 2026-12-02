@@ -649,6 +649,7 @@ async function viewSettings() {
       <input id="testTo" placeholder="Test alıcısı (e-posta)" style="width:260px"><button type="button" id="test">Test e-postası gönder</button></div></div>
   <div class="actions" style="justify-content:flex-end"><button class="primary">Kaydet</button></div></form>
   <div class="card" style="margin-top:16px" id="schcard"></div>
+  <div class="card" style="margin-top:16px" id="ocrcard"></div>
   <div class="card" style="margin-top:16px" id="tkcard"></div>
   <div class="card" style="margin-top:16px" id="ssocard"></div>
   <div class="card" style="margin-top:16px" id="wcard"></div>
@@ -669,6 +670,7 @@ async function viewSettings() {
   ticketingAdmin(document.getElementById("tkcard"));
   ssoAdmin(document.getElementById("ssocard"));
   aiAdmin(document.getElementById("aicard"));
+  ocrAdmin(document.getElementById("ocrcard"));
   sanctionsAdmin(document.getElementById("sancard"));
   document.getElementById("sf").onsubmit = async (e) => {
     e.preventDefault();
@@ -1433,15 +1435,19 @@ async function uploadFile(fields, file) {
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 const certBadge = (st) => (st ? `<span class="badge ${{ "süresi doldu": "b-crit", yaklaşıyor: "b-warn", geçerli: "b-ok" }[st]}">${esc(st)}</span>` : "");
 
+const OCR_FILE = /\.(pdf|png|jpe?g|gif|webp)$/i;
+const ocrBtn = (e) => OCR_FILE.test(e.original_name) ? `<button class="sm" data-ocr="${e.id}" title="Belgedeki yazıyı oku (sunucuda, yerel OCR)">${e.ocr_done ? "Metin" : "Oku"}</button> ` : "";
+
 function evidenceTable(list, { cert = false, compact = false } = {}) {
   if (!list.length) return `<div class="empty small">${cert ? "Sertifika yok." : "Dosya yok."}</div>`;
   return `<table class="${compact ? "small" : ""}"><tbody>${list.map((e) => `<tr>
     <td><a href="/api/evidence/${e.id}/download">${esc(e.title || e.original_name)}</a><div class="small muted">${esc(e.original_name)} · ${fmtSize(e.size)} · ${esc(e.uploaded_by_name || "")} · ${fmtDate(e.created_at)}</div></td>
     ${cert || e.expires_at ? `<td class="small">Bitiş: <b>${fmtDate(e.expires_at)}</b> ${certBadge(e.cert_status)}</td>` : ""}
-    <td style="white-space:nowrap;text-align:right">${can("evidence:write") && (!isSupplier() || e.uploaded_by === ME.id) ? `${cert ? `<button class="sm" data-evedit="${e.id}" data-exp="${esc(e.expires_at || "")}">Tarih</button> ` : ""}<button class="sm danger" data-evdel="${e.id}">Sil</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
+    <td style="white-space:nowrap;text-align:right">${ocrBtn(e)}${can("evidence:write") && (!isSupplier() || e.uploaded_by === ME.id) ? `${cert ? `<button class="sm" data-evedit="${e.id}" data-exp="${esc(e.expires_at || "")}">Tarih</button> ` : ""}<button class="sm danger" data-evdel="${e.id}">Sil</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
 }
 
 function bindEvidence(root, after) {
+  root.querySelectorAll("[data-ocr]").forEach((b) => (b.onclick = () => ocrModal(+b.dataset.ocr, after)));
   root.querySelectorAll("[data-evdel]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Dosya silinsin mi?")) return;
     try { await api(`/api/evidence/${b.dataset.evdel}`, { method: "DELETE" }); toast("Silindi"); after && after(); } catch (e) { toast(e.message); }
@@ -1458,16 +1464,78 @@ function uploadModal(fields, after) {
   modal(`<h2>${cert ? "Sertifika yükle" : "Kanıt dosyası yükle"}</h2><form id="uf">
     <label>Dosya (PDF, görsel, Office, ZIP · en fazla 20 MB)</label><input type="file" name="file" required>
     <div class="row" style="margin-top:12px"><div><label>Başlık</label><input name="title" placeholder="${cert ? "ör. ISO 27001 sertifikası" : "ör. Yedekleme test raporu"}"></div>
-      <div><label>Geçerlilik bitişi${cert ? " *" : " (isteğe bağlı)"}</label><input type="date" name="expires_at" ${cert ? "required" : ""}></div></div>
+      <div><label>Geçerlilik bitişi${cert ? "" : " (isteğe bağlı)"}</label><input type="date" name="expires_at"></div></div>
+    ${cert ? `<div class="small muted" style="margin-top:6px">PDF veya fotoğraf yüklerseniz belge sunucuda otomatik okunur (OCR); bitiş tarihini boş bırakırsanız belgeden doldurulur. Belge dışarı gönderilmez.</div>` : ""}
     <div class="actions" style="justify-content:flex-end"><button type="button" onclick="closeModal()">Vazgeç</button><button class="primary">Yükle</button></div></form>`, (box) => {
     box.querySelector("#uf").onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target.file.files[0];
       const btn = e.target.querySelector("button.primary"); btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Yükleniyor…`;
-      try { await uploadFile({ ...fields, title: e.target.title.value, expires_at: e.target.expires_at.value }, f); closeModal(); toast("Yüklendi"); after && after(); }
+      try {
+        await uploadFile({ ...fields, title: e.target.title.value, expires_at: e.target.expires_at.value }, f); closeModal(); toast("Yüklendi"); after && after();
+        if (cert && OCR_FILE.test(f.name) && after) setTimeout(after, 5000);   // arka planda okunan tarihi göster
+      }
       catch (err) { toast(err.message, 6000); btn.disabled = false; btn.textContent = "Yükle"; }
     };
   });
+}
+
+// ---------------------------------------------------------------- Belge okuma (yerel OCR)
+async function ocrModal(eid, after) {
+  const canRun = can("evidence:write");
+  modal(`<h2>Belge okuma</h2><div id="ocrb"><div class="muted"><span class="spinner"></span> Yükleniyor…</div></div>`);
+  const box = document.getElementById("ocrb");
+  const METHOD = { "pdf-metin": "PDF metin katmanından", ocr: "OCR ile (görüntüden)", karma: "PDF metni + OCR" };
+  const show = (r) => {
+    const f = r.fields || {};
+    const certish = r.kind === "sertifika";
+    const canApply = canRun && f.expiry_date && f.expiry_date !== r.expires_at && (!isSupplier() || certish);
+    box.innerHTML = `
+      ${r.checks.length ? r.checks.map((c) => `<div class="small" style="padding:6px 8px;margin-bottom:6px;border-radius:6px;border:1px solid var(--${c.level === "bad" ? "bad" : "warn"}-bd,var(--border));background:var(--${c.level === "bad" ? "bad" : "warn"}-bg,var(--muted-bg))">${c.level === "bad" ? "⛔" : "⚠️"} ${esc(c.msg)}</div>`).join("") : `<div class="small" style="margin-bottom:8px">✅ Belgedeki bilgiler kayıtla uyumlu.</div>`}
+      <table class="small" style="margin-bottom:10px"><tbody>
+        <tr><th style="width:170px">Standart</th><td>${f.standards && f.standards.length ? f.standards.map((x) => `<span class="badge">${esc(x)}</span>`).join(" ") : "—"}</td></tr>
+        <tr><th>Sertifika no</th><td>${esc(f.certificate_no || "—")}</td></tr>
+        <tr><th>Belgelendirme kuruluşu</th><td>${esc(f.issuer || "—")}</td></tr>
+        <tr><th>Düzenlenme tarihi</th><td>${fmtDate(f.issue_date)}</td></tr>
+        <tr><th>Geçerlilik bitişi</th><td><b>${fmtDate(f.expiry_date)}</b>${r.expires_at ? ` <span class="muted">(kayıtlı: ${fmtDate(r.expires_at)})</span>` : ""}
+          ${canApply ? ` <button class="sm primary" id="ocrapply">Bu tarihi uygula</button>` : ""}</td></tr></tbody></table>
+      <div class="small muted" style="margin-bottom:6px">${esc(METHOD[r.method] || "")} · ${r.pages || 0} sayfa${r.ocr_pages ? ` (${r.ocr_pages} sayfa OCR)` : ""} · ${fmtDT(r.read_at + "Z")}${(r.warnings || []).map((w) => ` · <span style="color:var(--warn)">${esc(w)}</span>`).join("")}</div>
+      <pre id="ocrtxt" style="max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;padding:10px;border:1px solid var(--border);border-radius:6px;background:var(--muted-bg)">${esc(r.text || "(metin bulunamadı)")}</pre>
+      <div class="small muted">Okuma bu sunucuda yapılır; belge hiçbir dış servise gönderilmez. Alanlar otomatik bulunur, lütfen belgeyle karşılaştırın.</div>
+      <div class="actions" style="justify-content:flex-end;margin-top:8px">${canRun ? `<button id="ocragain">Yeniden oku</button>` : ""}<button id="ocrcopy">Metni kopyala</button><button class="primary" onclick="closeModal()">Kapat</button></div>`;
+    box.querySelector("#ocrcopy").onclick = () => navigator.clipboard.writeText(r.text || "").then(() => toast("Kopyalandı"));
+    const again = box.querySelector("#ocragain"); if (again) again.onclick = () => run();
+    const ap = box.querySelector("#ocrapply");
+    if (ap) ap.onclick = () => api(`/api/evidence/${eid}`, { method: "PUT", body: { expires_at: f.expiry_date } })
+      .then(() => { toast("Bitiş tarihi güncellendi"); after && after(); return api(`/api/evidence/${eid}/ocr`); }).then(show).catch((e) => toast(e.message, 6000));
+  };
+  const run = async () => {
+    box.innerHTML = `<div class="muted"><span class="spinner"></span> Belge okunuyor… (taranmış belgelerde sayfa başına birkaç saniye)</div>`;
+    try { show(await api(`/api/evidence/${eid}/ocr`, { method: "POST" })); after && after(); }
+    catch (e) { box.innerHTML = `<div class="small" style="color:var(--bad)">${esc(e.message)}</div><div class="actions" style="justify-content:flex-end;margin-top:8px"><button class="primary" onclick="closeModal()">Kapat</button></div>`; }
+  };
+  try {
+    const r = await api(`/api/evidence/${eid}/ocr`);
+    if (r.done) show(r);
+    else if (canRun) run();
+    else box.innerHTML = `<div class="muted">Bu belge henüz okunmadı.</div>`;
+  } catch (e) { box.innerHTML = `<div class="small" style="color:var(--bad)">${esc(e.message)}</div>`; }
+}
+
+async function ocrAdmin(root) {
+  const c = await api("/api/ocr/status");
+  const tur = c.languages.includes("tur");
+  root.innerHTML = `<div class="page-head" style="margin-bottom:8px"><div><h2 style="margin:0">Belge okuma (OCR)</h2>
+    <div class="small muted">Yüklenen PDF ve fotoğraflardaki yazı bu sunucuda okunur (Tesseract). Belgeler hiçbir dış servise gönderilmez. Metin katmanlı PDF'ler Tesseract olmadan da okunur.</div></div>
+    ${c.available ? `<span class="badge b-ok">hazır</span>` : `<span class="badge b-warn">Tesseract kurulu değil</span>`}</div>
+  ${c.available ? `<div class="small">Sürüm: ${esc(c.version || "")} · Diller: ${c.languages.map((l) => `<span class="badge">${esc(l)}</span>`).join(" ")}
+      ${tur ? "" : `<div style="margin-top:6px;color:var(--warn)">Türkçe dil paketi (tur) yok; ş, ğ, ı gibi harfler hatalı okunabilir.</div>`}</div>`
+    : `<div class="small">Taranmış PDF ve fotoğrafları okumak için sunucuya Tesseract kurun:
+      <ul style="margin:6px 0;padding-left:18px"><li>Mac: Terminal'de <code>brew install tesseract tesseract-lang</code></li>
+      <li>Ubuntu/Debian sunucu: <code>sudo apt install tesseract-ocr tesseract-ocr-tur</code></li>
+      <li>Windows: UB Mannheim Tesseract kurulum dosyası (Türkçe dil seçeneğini işaretleyin)</li></ul>Kurulumdan sonra uygulamayı yeniden başlatın.</div>`}
+  <label class="te-small" style="margin-top:10px"><input type="checkbox" id="ocrauto" ${c.auto ? "checked" : ""}> Sertifikalar yüklenince otomatik oku (bitiş tarihi boşsa belgeden doldur)</label>`;
+  root.querySelector("#ocrauto").onchange = (e) => api("/api/ocr/status", { method: "PUT", body: { auto: e.target.checked } }).then(() => toast("Kaydedildi")).catch((err) => toast(err.message));
 }
 
 // Denetim ekranına kanıt ve CAPA ekleri
@@ -1476,8 +1544,9 @@ async function auditExtras(a) {
   const canUp = can("evidence:write") && (!isSupplier() || (a.respondent === "tedarikçi" && ["gönderildi", "yanıtlanıyor", "revizyon istendi"].includes(a.status)));
   const drawSlots = (list) => $app.querySelectorAll(".ev-slot").forEach((slot) => {
     const mine = list.filter((e) => e.question_id === slot.dataset.ev);
-    slot.innerHTML = `${mine.length ? `<div class="ev-list">${mine.map((e) => `<a class="chip" href="/api/evidence/${e.id}/download" title="${esc(e.original_name)}">📎 ${esc((e.title || e.original_name).slice(0, 40))}</a>`).join(" ")}</div>` : ""}
+    slot.innerHTML = `${mine.length ? `<div class="ev-list">${mine.map((e) => `<a class="chip" href="/api/evidence/${e.id}/download" title="${esc(e.original_name)}">📎 ${esc((e.title || e.original_name).slice(0, 40))}</a>${OCR_FILE.test(e.original_name) ? `<button type="button" class="sm" data-ocr="${e.id}" title="Belgedeki yazıyı oku">${e.ocr_done ? "Metin" : "Oku"}</button>` : ""}`).join(" ")}</div>` : ""}
       ${canUp ? `<button type="button" class="sm ev-up">+ Kanıt</button>` : ""}`;
+    slot.querySelectorAll("[data-ocr]").forEach((b) => (b.onclick = () => ocrModal(+b.dataset.ocr, async () => drawSlots(await api(`/api/evidence?audit_id=${a.id}`)))));
     const up = slot.querySelector(".ev-up");
     if (up) up.onclick = () => uploadModal({ audit_id: a.id, question_id: slot.dataset.ev }, async () => drawSlots(await api(`/api/evidence?audit_id=${a.id}`)));
   });

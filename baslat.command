@@ -61,6 +61,11 @@ fi
 .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt || { echo "Paketler yüklenemedi (internet bağlantısını kontrol edin)."; read -p "Enter"; exit 1; }
 [ -n "$FIRST" ] && [ ! -f data/denetim.db ] && .venv/bin/python -m app.seed
 
+if ! command -v tesseract >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/tesseract ] && [ ! -x /usr/local/bin/tesseract ]; then
+  echo "Not: Taranmış belge/fotoğraf okuma (OCR) için Tesseract kurulu değil."
+  echo "     Kurmak için Terminal'de: brew install tesseract tesseract-lang"
+fi
+
 if lsof -ti tcp:8000 >/dev/null 2>&1; then
   echo "8000 portunda çalışan eski bir uygulama kapatılıyor..."
   kill $(lsof -ti tcp:8000) 2>/dev/null; sleep 1

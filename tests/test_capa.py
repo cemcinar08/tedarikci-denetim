@@ -109,7 +109,10 @@ def test_evidence_upload_rules(world, monkeypatch):
     monkeypatch.setattr(evidence, "MAX_BYTES", 20 * 1024 * 1024)
     # sertifika: bitiş tarihi zorunlu
     assert sa.post("/api/evidence", data={"kind": "sertifika", "supplier_id": world["a"]["id"]},
-                   files={"file": ("iso.pdf", b"%PDF")}).status_code == 422
+                   files={"file": ("iso.docx", b"PK")}).status_code == 422
+    # PDF/görüntüde tarih boş bırakılabilir: belgeden okunur
+    assert sa.post("/api/evidence", data={"kind": "sertifika", "supplier_id": world["a"]["id"]},
+                   files={"file": ("iso.pdf", b"%PDF")}).status_code == 201
     c = sa.post("/api/evidence", data={"kind": "sertifika", "supplier_id": world["a"]["id"], "title": "ISO 27001",
                                        "expires_at": (dt.date.today() + dt.timedelta(days=20)).isoformat()},
                 files={"file": ("iso.pdf", b"%PDF")})
