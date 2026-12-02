@@ -14,7 +14,7 @@
 - `app/scheduler.py` — arka plan görevleri (izleme, yeniden değerlendirme, hatırlatma) ve alarm merkezi
 - `app/assessments.py` — tedarikçi öz-değerlendirmesi (gönder/cevapla/incele)
 - `app/exceptions.py` — bulgu itirazı / risk kabulü onay akışı
-- `app/lifecycle.py` — kabul/doğal risk, çıkarma, sözleşmeler
+- `app/lifecycle.py` — kabul/doğal risk, çıkarma, sözleşmeler; `app/ownership.py` — departman/birim ağacı ve tedarikçi sahiplikleri
 - `app/risk.py` — olgunluk ağırlıkları, finansal/ESG puanları, yaptırım taraması; `app/importer.py` — CSV/XLSX içe aktarma
 - `app/reports/` — bağımsız rapor servisi (PDF/CSV, CLI: `python -m app.reports <id>`)
 - `app/intel/scanner.py` — pasif dış istihbarat; `app/netguard.py` — giden isteklerde SSRF koruması

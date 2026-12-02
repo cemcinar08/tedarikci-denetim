@@ -18,7 +18,7 @@ from . import checklist as cl
 from .db import get_db, init_db, row, rows
 from .intel.scanner import normalize_domain, scan_domain
 from . import notify
-from . import ai_review, assessments, capa, events, evidence, exceptions, importer, lifecycle, ocr, risk, scheduler, sso, summary, ticketing
+from . import ai_review, assessments, capa, events, evidence, exceptions, importer, lifecycle, ocr, ownership, risk, scheduler, sso, summary, ticketing
 from .reports import api as reports_api
 from . import template_store as ts
 from . import templates_engine as eng
@@ -188,7 +188,7 @@ def _get_supplier(db, sid: int) -> dict:
     return _for_viewer(s)
 
 
-INTERNAL_SUPPLIER_FIELDS = ("notes", "webhook_secret", "notify_emails", "webhook_url", "auto_notify")
+INTERNAL_SUPPLIER_FIELDS = ("notes", "webhook_secret", "notify_emails", "webhook_url", "auto_notify", "owners")
 
 
 def _for_viewer(s: dict) -> dict:
@@ -378,8 +378,11 @@ def list_suppliers():
                 "SELECT s.*, t.name AS tier_name, t.level AS tier_level FROM suppliers s "
                 "LEFT JOIN supplier_tiers t ON t.id=s.tier_id WHERE 1=1" + w + " ORDER BY s.name COLLATE NOCASE", p).fetchall()):
             s["summary"] = _summary(db, s, wts)
-            out.append(_for_viewer(s))
-        return out
+            out.append(s)
+        own = ownership.owners_by_supplier(db) if not is_supplier_user() else {}
+        for s in out:
+            s["owners"] = own.get(s["id"], [])
+        return [_for_viewer(s) for s in out]
 
 
 @app.post("/api/suppliers", status_code=201)
@@ -398,6 +401,8 @@ def get_supplier(sid: int):
     with get_db() as db:
         s = _get_supplier(db, sid)
         s["summary"] = _summary(db, s)
+        if not is_supplier_user():
+            s["owners"] = ownership.owners_by_supplier(db, [sid]).get(sid, [])
         s["audits"] = rows(db.execute(
             "SELECT * FROM audits WHERE supplier_id=? ORDER BY audit_date DESC, id DESC", (sid,)).fetchall())
         s["findings"] = rows(db.execute(
@@ -711,9 +716,11 @@ def dashboard():
             if s["criticality"] != "düşük" and (not s["summary"]["last_audit_date"] or
                 s["summary"]["last_audit_date"] < (dt.date.today() - dt.timedelta(days=365)).isoformat())
         ]
+        own = ownership.owners_by_supplier(db) if not is_supplier_user() else {}
         ranking = sorted(
             [{"id": s["id"], "name": s["name"], "criticality": s["criticality"], "category": s["category"],
-              "tier_name": s["tier_name"], "tier_level": s["tier_level"], "tier_id": s["tier_id"], **s["summary"]} for s in sups],
+              "tier_name": s["tier_name"], "tier_level": s["tier_level"], "tier_id": s["tier_id"],
+              "owners": [] if is_supplier_user() else own.get(s["id"], []), **s["summary"]} for s in sups],
             key=lambda x: ({"yüksek": 0, "orta": 1, "düşük": 2, "bilinmiyor": 3}[x["risk"]],
                            x["overall_score"] if x["overall_score"] is not None else 999))
         closed_30 = db.execute(
@@ -748,6 +755,7 @@ app.include_router(ticketing.router)
 app.include_router(sso.router)
 app.include_router(ai_review.router)
 app.include_router(ocr.router)
+app.include_router(ownership.router)
 app.include_router(reports_api.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

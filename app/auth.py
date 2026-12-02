@@ -92,6 +92,10 @@ PERMS: list[tuple[str, str, Optional[str]]] = [
     ("GET", r"/api/evidence", "evidence:read"), ("GET", rf"/api/evidence/{_R}(/download)?", "evidence:read"),
     ("POST", r"/api/evidence", "evidence:write"), ("PUT", rf"/api/evidence/{_R}", "evidence:write"),
     ("DELETE", rf"/api/evidence/{_R}", "evidence:write"),
+    ("GET", r"/api/org-units", "supplier:read"), ("POST", r"/api/org-units", "supplier:write"),
+    ("PUT", rf"/api/org-units/{_R}", "supplier:write"), ("DELETE", rf"/api/org-units/{_R}", "supplier:write"),
+    ("GET", rf"/api/suppliers/{_R}/owners", "supplier:read"), ("POST", rf"/api/suppliers/{_R}/owners", "supplier:write"),
+    ("PUT", rf"/api/supplier-owners/{_R}", "supplier:write"), ("DELETE", rf"/api/supplier-owners/{_R}", "supplier:write"),
     ("GET", rf"/api/evidence/{_R}/ocr", "evidence:read"), ("POST", rf"/api/evidence/{_R}/ocr", "evidence:write"),
     ("GET", r"/api/ocr/status", "evidence:read"), ("PUT", r"/api/ocr/status", "settings:manage"),
     # istihbarat

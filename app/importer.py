@@ -7,7 +7,7 @@ import json
 import re
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from . import auth
+from . import auth, ownership
 from .db import get_db
 from .intel.scanner import normalize_domain
 
@@ -27,6 +27,10 @@ ALIASES = {
     "domains": ["domain", "domainler", "domain'ler", "alan adı", "web", "website", "web sitesi", "domains"],
     "notify_emails": ["bildirim e-postası", "bildirim", "notify emails"],
     "notes": ["not", "notlar", "açıklama", "notes"],
+    "department": ["departman", "sahip departman", "department", "müdürlük", "direktörlük"],
+    "unit": ["birim", "sahip birim", "unit", "ekip", "takım", "team"],
+    "owner_name": ["iş sahibi", "sahip", "owner", "business owner", "sorumlu"],
+    "owner_email": ["iş sahibi e-posta", "sahip e-posta", "owner email", "sorumlu e-posta"],
 }
 CRIT = {"yüksek": "yüksek", "high": "yüksek", "orta": "orta", "medium": "orta", "düşük": "düşük", "low": "düşük",
         "kritik": "yüksek", "critical": "yüksek", "1": "yüksek", "2": "orta", "3": "düşük"}
@@ -114,6 +118,18 @@ def parse_rows(table: list[list[str]], tiers: dict[str, int], existing: set[str]
                 except ValueError:
                     warnings.append(f"Geçersiz domain atlandı: {x}")
         rec["domains"] = list(dict.fromkeys(doms))
+        dep, unit = d.get("department", "").strip(), d.get("unit", "").strip()
+        if unit and not dep:
+            dep, unit = unit, ""
+            warnings.append("Birim için departman yok; departman olarak eklenecek")
+        rec["department"], rec["unit"] = dep or None, unit or None
+        rec["owner_name"] = d.get("owner_name", "").strip() or None
+        oe = d.get("owner_email", "").strip().lower()
+        rec["owner_email"] = oe or None
+        if oe and not EMAIL_RE.match(oe):
+            errors.append(f"Geçersiz iş sahibi e-postası: {oe}")
+        if (rec["owner_name"] or oe) and not dep:
+            warnings.append("İş sahibi var ama departman yok; sahiplik eklenmeyecek")
         rec["errors"], rec["warnings"] = errors, warnings
         out.append(rec)
     return out
@@ -132,14 +148,25 @@ async def import_suppliers(file: UploadFile = File(...), commit: bool = Form(Fal
             tiers.setdefault(str(t["level"]), t["id"])
         existing = {r[0].lower() for r in db.execute("SELECT name FROM suppliers")}
         recs = parse_rows(table, tiers, existing)
+        known = {ownership.unit_key(n, p) for n, p in db.execute(
+            "SELECT u.name, d.name FROM org_units u LEFT JOIN org_units d ON d.id=u.parent_id")}
+        for r in recs:
+            if r["department"] and ownership.unit_key(r["department"], None) not in known:
+                r["warnings"].append(f"Yeni departman eklenecek: {r['department']}")
+            if r["unit"] and ownership.unit_key(r["unit"], r["department"]) not in known:
+                r["warnings"].append(f"Yeni birim eklenecek: {r['department']} › {r['unit']}")
         valid = [r for r in recs if not r["errors"]]
         created = 0
         if commit:
             for r in valid:
-                db.execute("INSERT INTO suppliers (name, category, country, criticality, tier_id, contact_name, email, phone, domains, "
-                           "notify_emails, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                           (r["name"], r["category"], r["country"], r["criticality"], r["tier_id"], r["contact_name"], r["email"],
-                            r["phone"], json.dumps(r["domains"]), r["notify_emails"], r["notes"]))
+                sid = db.execute("INSERT INTO suppliers (name, category, country, criticality, tier_id, contact_name, email, phone, domains, "
+                                 "notify_emails, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                                 (r["name"], r["category"], r["country"], r["criticality"], r["tier_id"], r["contact_name"], r["email"],
+                                  r["phone"], json.dumps(r["domains"]), r["notify_emails"], r["notes"])).lastrowid
+                if r["department"]:
+                    uid = ownership.ensure_unit(db, r["department"], r["unit"])
+                    db.execute("INSERT INTO supplier_owners (supplier_id, unit_id, role, owner_name, owner_email, is_primary, created_by) "
+                               "VALUES (?,?,?,?,?,1,?)", (sid, uid, "iş sahibi", r["owner_name"], r["owner_email"], "içe aktarma"))
                 created += 1
             auth.log("supplier.import", "supplier", None, {"file": file.filename, "created": created,
                                                             "skipped": len(recs) - len(valid)}, db=db)
@@ -147,9 +174,10 @@ async def import_suppliers(file: UploadFile = File(...), commit: bool = Form(Fal
 
 
 def template_csv() -> bytes:
-    head = ["Firma adı", "Kategori", "Ülke", "Kritiklik", "Tier", "Yetkili", "E-posta", "Telefon", "Domain", "Bildirim e-postası", "Notlar"]
+    head = ["Firma adı", "Kategori", "Ülke", "Kritiklik", "Tier", "Yetkili", "E-posta", "Telefon", "Domain", "Bildirim e-postası", "Notlar",
+            "Departman", "Birim", "İş sahibi", "İş sahibi e-posta"]
     ex = ["Örnek Lojistik A.Ş.", "Lojistik", "Türkiye", "orta", "2", "Ayşe Yılmaz", "ayse@ornek.com.tr", "+90 212 000 00 00",
-          "ornek.com.tr", "kalite@ornek.com.tr", ""]
+          "ornek.com.tr", "kalite@ornek.com.tr", "", "Satın Alma", "Lojistik Satın Alma", "Mehmet Kaya", "mehmet.kaya@sirketiniz.com"]
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(head)

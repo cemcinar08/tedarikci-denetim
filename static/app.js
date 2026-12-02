@@ -245,6 +245,7 @@ async function viewDashboard() {
       <select id="fr" style="width:auto"><option value="">Tüm riskler</option><option value="yüksek">Yüksek</option><option value="orta">Orta</option><option value="düşük">Düşük</option><option value="bilinmiyor">Değerlendirilmedi</option></select>
       <select id="ft" style="width:auto"><option value="">Tüm tier'lar</option>${[...new Map(d.ranking.filter((x) => x.tier_id).map((x) => [x.tier_id, x.tier_name]))].sort().map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("")}<option value="-">Tier atanmamış</option></select>
       <select id="fk" style="width:auto"><option value="">Tüm kritiklikler</option><option>yüksek</option><option>orta</option><option>düşük</option></select>
+      ${isSupplier() ? "" : `<select id="fdp" style="width:auto"><option value="">Tüm departmanlar</option>${deptFilterOptions(d.ranking)}<option value="-">Sahibi atanmamış</option></select>`}
       <label class="te-small" style="margin-left:4px"><input type="checkbox" id="fa"> Yalnızca aksiyon gerekenler</label>
       <span class="grow"></span><button class="sm ghost" id="fclr">Filtreleri temizle</button>
     </div>
@@ -285,19 +286,21 @@ async function viewDashboard() {
   const f = store.get("dash.filter", {});
   const el = (id) => document.getElementById(id);
   el("fq").value = f.q || ""; el("fr").value = f.r || ""; el("ft").value = f.t || ""; el("fk").value = f.k || ""; el("fa").checked = !!f.a;
+  if (el("fdp")) { el("fdp").value = f.dp || ""; if (el("fdp").value !== (f.dp || "")) el("fdp").value = ""; }
   const needsAction = (x) => x.risk === "yüksek" || x.overdue_capa > 0 || x.overdue_findings > 0 || x.pending_capa > 0 || (x.next_cert_expiry && daysTo(x.next_cert_expiry) < 0);
   let shown = [];
   const draw = () => {
     const q = el("fq").value.trim().toLocaleLowerCase("tr"), r = el("fr").value, tr = el("ft").value, k = el("fk").value, act = el("fa").checked;
-    store.set("dash.filter", { q, r, t: tr, k, a: act });
-    shown = d.ranking.filter((x) => (!q || `${x.name} ${x.category || ""}`.toLocaleLowerCase("tr").includes(q)) && (!r || x.risk === r)
+    const dp = el("fdp") ? el("fdp").value : "";
+    store.set("dash.filter", { q, r, t: tr, k, a: act, dp });
+    shown = d.ranking.filter((x) => (!q || `${x.name} ${x.category || ""} ${(x.owners || []).map((o) => o.label + " " + (o.owner_name || "")).join(" ")}`.toLocaleLowerCase("tr").includes(q)) && (!r || x.risk === r) && matchDept(x, dp)
       && (!tr || (tr === "-" ? !x.tier_id : String(x.tier_id) === tr)) && (!k || x.criticality === k) && (!act || needsAction(x)));
     const key = cols.find((c) => c[0] === sort.k) || cols[3];
     shown.sort((a, b) => { const va = key[2](a), vb = key[2](b); return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir || a.name.localeCompare(b.name, "tr"); });
     el("cnt").textContent = `${shown.length} / ${d.ranking.length} tedarikçi`;
     el("rt").innerHTML = `<table><thead><tr>${cols.map(([id, l, , cls]) => `<th class="sortable ${cls || ""} ${sort.k === id ? "sorted" : ""}" data-k="${id}">${l}<span class="arr">${sort.k === id ? (sort.dir > 0 ? "↑" : "↓") : "↕"}</span></th>`).join("")}</tr></thead><tbody>
       ${shown.length ? shown.map((x) => { const cd = daysTo(x.next_cert_expiry); return `<tr>
-        <td><a href="#/tedarikci/${x.id}"><b>${esc(x.name)}</b></a>${x.sanctions === "doğrulandı" ? ` <span class="badge b-crit">yaptırım</span>` : x.sanctions === "olası eşleşme" ? ` <span class="badge b-warn">yaptırım?</span>` : ""}${x.category ? `<div class="small muted">${esc(x.category)}</div>` : ""}</td>
+        <td><a href="#/tedarikci/${x.id}"><b>${esc(x.name)}</b></a>${x.sanctions === "doğrulandı" ? ` <span class="badge b-crit">yaptırım</span>` : x.sanctions === "olası eşleşme" ? ` <span class="badge b-warn">yaptırım?</span>` : ""}${x.category || (x.owners && x.owners.length) ? `<div class="small muted">${esc([x.category, ...ownerDepts(x.owners)].filter(Boolean).join(" · "))}</div>` : ""}</td>
         <td class="small">${x.tier_level ? `<span class="badge">T${x.tier_level}</span>` : `<span class="muted">—</span>`}</td>
         <td class="small">${esc(x.criticality)}</td>
         <td>${riskPill(x.risk)}</td>
@@ -317,11 +320,12 @@ async function viewDashboard() {
   };
   ["fq"].forEach((i) => (el(i).oninput = draw));
   ["fr", "ft", "fk", "fa"].forEach((i) => (el(i).onchange = draw));
-  el("fclr").onclick = () => { el("fq").value = ""; el("fr").value = ""; el("ft").value = ""; el("fk").value = ""; el("fa").checked = false; draw(); };
+  if (el("fdp")) el("fdp").onchange = draw;
+  el("fclr").onclick = () => { el("fq").value = ""; el("fr").value = ""; el("ft").value = ""; el("fk").value = ""; el("fa").checked = false; if (el("fdp")) el("fdp").value = ""; draw(); };
   const exp = el("exp");
   if (exp) exp.onclick = () => {
-    const head = ["Tedarikçi", "Kategori", "Tier", "Kritiklik", "Risk", "Son karar", "Genel puan", "Denetim puanı", "Siber puan", "Açık CAPA", "Onay bekleyen", "Geciken CAPA", "Gecikmiş bulgu", "En yakın sertifika bitişi", "Son denetim", "Sonraki denetim"];
-    const rowsCsv = shown.map((x) => [x.name, x.category, x.tier_name, x.criticality, x.risk, x.audit_decision ? DECISION[x.audit_decision][1] : "", x.overall_score, x.audit_score, x.intel_score,
+    const head = ["Tedarikçi", "Kategori", "Departman / birim", "Sorumlu", "Tier", "Kritiklik", "Risk", "Son karar", "Genel puan", "Denetim puanı", "Siber puan", "Açık CAPA", "Onay bekleyen", "Geciken CAPA", "Gecikmiş bulgu", "En yakın sertifika bitişi", "Son denetim", "Sonraki denetim"];
+    const rowsCsv = shown.map((x) => [x.name, x.category, (x.owners || []).map((o) => o.label).join(", "), (x.owners || []).map((o) => o.owner_name).filter(Boolean).join(", "), x.tier_name, x.criticality, x.risk, x.audit_decision ? DECISION[x.audit_decision][1] : "", x.overall_score, x.audit_score, x.intel_score,
       x.open_capa, x.pending_capa, x.overdue_capa, x.overdue_findings, x.next_cert_expiry, x.last_audit_date, x.next_audit_date]);
     const cell = csvCell;
     const a = document.createElement("a");
@@ -332,31 +336,173 @@ async function viewDashboard() {
 }
 
 // ================================================================ TEDARİKÇİLER
+// ================================================================ DEPARTMAN / BİRİM SAHİPLİĞİ
+const OWNER_ROLES = ["iş sahibi", "teknik sorumlu", "bütçe sahibi", "kullanıcı birim", "diğer"];
+const ownerDepts = (owners) => [...new Set((owners || []).map((o) => o.department))];
+const ownerChips = (owners, max = 2) => {
+  const d = ownerDepts(owners);
+  return d.length ? d.slice(0, max).map((x) => `<span class="badge">${esc(x)}</span>`).join(" ") + (d.length > max ? ` <span class="muted small">+${d.length - max}</span>` : "") : `<span class="muted">—</span>`;
+};
+// filtre seçenekleri: departman (tümü) + altındaki birimler
+const deptFilterOptions = (items) => {
+  const m = new Map();
+  items.forEach((x) => (x.owners || []).forEach((o) => {
+    if (!m.has(o.department_id)) m.set(o.department_id, { name: o.department, units: new Map() });
+    if (o.unit_id !== o.department_id) m.get(o.department_id).units.set(o.unit_id, o.unit);
+  }));
+  return [...m].sort((a, b) => a[1].name.localeCompare(b[1].name, "tr")).map(([id, d]) =>
+    `<option value="d${id}">${esc(d.name)}</option>` + [...d.units].map(([uid, n]) => `<option value="u${uid}">&nbsp;&nbsp;› ${esc(n)}</option>`).join("")).join("");
+};
+const matchDept = (x, v) => !v || (x.owners || []).some((o) => (v[0] === "d" ? o.department_id : o.unit_id) == v.slice(1)) || (v === "-" && !(x.owners || []).length);
+
+async function orgUnitsModal(after) {
+  const draw = async () => {
+    const tree = await api("/api/org-units");
+    const canW = can("supplier:write");
+    const row = (u, dept) => `<tr class="${u.active ? "" : "muted"}"><td style="${dept ? "padding-left:28px" : ""}">${dept ? "› " : ""}${dept ? esc(u.name) : `<b>${esc(u.name)}</b>`}${u.active ? "" : ` <span class="badge">pasif</span>`}</td>
+      <td class="num small">${u.supplier_count || 0}</td>
+      <td style="white-space:nowrap;text-align:right">${canW ? `${!dept ? `<button class="sm" data-addu="${u.id}">+ Birim</button> ` : ""}<button class="sm" data-ren="${u.id}">Düzenle</button> <button class="sm danger" data-delu="${u.id}">Sil</button>` : ""}</td></tr>`;
+    document.getElementById("orgb").innerHTML = tree.length ? `<table class="dense"><thead><tr><th>Departman / birim</th><th class="num">Tedarikçi</th><th></th></tr></thead><tbody>
+      ${tree.map((d) => row(d, null) + d.units.map((u) => row(u, d)).join("")).join("")}</tbody></table>` : `<div class="empty small">Henüz departman yok. "+ Departman" ile ekleyin.</div>`;
+    const all = tree.flatMap((d) => [d, ...d.units]);
+    const box = document.getElementById("orgb");
+    box.querySelectorAll("[data-addu]").forEach((b) => (b.onclick = async () => {
+      const n = prompt("Yeni birim adı:"); if (!n) return;
+      try { await api("/api/org-units", { method: "POST", body: { name: n, parent_id: +b.dataset.addu } }); draw(); } catch (e) { toast(e.message, 5000); }
+    }));
+    box.querySelectorAll("[data-ren]").forEach((b) => (b.onclick = () => {
+      const u = all.find((x) => x.id == b.dataset.ren);
+      const parents = tree.filter((d) => d.id !== u.id);
+      document.getElementById("orged").innerHTML = `<form id="orgf" class="card" style="margin-top:10px"><div class="row">
+        <div><label>Ad</label><input name="name" value="${esc(u.name)}" required></div>
+        <div><label>Üst departman</label><select name="parent_id" ${!u.parent_id && tree.find((d) => d.id === u.id)?.units.length ? "disabled title='Altında birim var'" : ""}><option value="">— (departman)</option>${parents.map((d) => `<option value="${d.id}" ${d.id === u.parent_id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
+        <div><label class="te-small" style="margin-top:22px"><input type="checkbox" name="active" ${u.active ? "checked" : ""}> Aktif</label></div></div>
+        <div class="actions" style="justify-content:flex-end"><button type="button" id="orgx">Vazgeç</button><button class="primary">Kaydet</button></div></form>`;
+      const f = document.getElementById("orgf");
+      document.getElementById("orgx").onclick = () => (document.getElementById("orged").innerHTML = "");
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api(`/api/org-units/${u.id}`, { method: "PUT", body: { name: f.name.value, parent_id: f.parent_id.disabled ? null : (f.parent_id.value ? +f.parent_id.value : null), active: f.active.checked } });
+          document.getElementById("orged").innerHTML = ""; draw();
+        } catch (err) { toast(err.message, 5000); }
+      };
+    }));
+    box.querySelectorAll("[data-delu]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Silinsin mi?")) return;
+      try { await api(`/api/org-units/${b.dataset.delu}`, { method: "DELETE" }); draw(); } catch (e) { toast(e.message, 6000); }
+    }));
+  };
+  modal(`<div class="page-head" style="margin-bottom:8px"><div><h2 style="margin:0">Departmanlar ve birimler</h2>
+      <div class="small muted">Tedarikçilere sahiplik atamak için kurum içi departman ve birimleri buradan yönetin. Kullanılan kayıtlar silinemez, pasifleştirilebilir.</div></div>
+      <button class="primary" id="adddep" data-perm="supplier:write">+ Departman</button></div>
+    <div id="orgb"><span class="spinner"></span></div><div id="orged"></div>
+    <div class="actions" style="justify-content:flex-end;margin-top:10px"><button id="orgclose">Kapat</button></div>`, (box) => {
+    box.style.maxWidth = "720px";
+    applyPerms && applyPerms(box);
+    box.querySelector("#adddep").onclick = async () => {
+      const n = prompt("Yeni departman adı:"); if (!n) return;
+      try { await api("/api/org-units", { method: "POST", body: { name: n } }); draw(); } catch (e) { toast(e.message, 5000); }
+    };
+    box.querySelector("#orgclose").onclick = () => { closeModal(); after && after(); };
+  });
+  draw();
+}
+
+function ownerForm(sid, o = null, after) {
+  const load = () => api("/api/org-units");
+  modal(`<h2>${o ? "Sahipliği düzenle" : "Sahiplik ekle"}</h2><form id="owf">
+    <div class="row"><div style="grid-column:span 2"><label>Departman / birim *</label>
+      <div style="display:flex;gap:6px"><select name="unit_id" required style="flex:1"></select><button type="button" id="newdep" class="sm" title="Listede yoksa ekleyin">+ Yeni</button></div></div>
+      <div><label>Rol</label><select name="role">${OWNER_ROLES.map((r) => `<option ${o && o.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></div></div>
+    <div class="row"><div><label>Sorumlu kişi</label><input name="owner_name" value="${esc(o?.owner_name || "")}" placeholder="ör. Ayşe Yılmaz"></div>
+      <div><label>E-posta</label><input type="email" name="owner_email" value="${esc(o?.owner_email || "")}"></div>
+      <div><label class="te-small" style="margin-top:22px"><input type="checkbox" name="is_primary" ${o?.is_primary ? "checked" : ""}> Birincil sahip</label></div></div>
+    <label>Not</label><input name="note" value="${esc(o?.note || "")}" placeholder="isteğe bağlı">
+    <div class="actions" style="justify-content:flex-end;margin-top:10px"><button type="button" onclick="closeModal()">Vazgeç</button><button class="primary">Kaydet</button></div></form>`, async (box) => {
+    const f = box.querySelector("#owf");
+    const fill = async (selId) => {
+      const tree = await load();
+      f.unit_id.innerHTML = `<option value="">Seçin…</option>` + tree.map((d) => `<optgroup label="${esc(d.name)}">
+        <option value="${d.id}" ${d.active ? "" : "disabled"}>${esc(d.name)} (departmanın tamamı)</option>
+        ${d.units.map((u) => `<option value="${u.id}" ${u.active || u.id === selId ? "" : "disabled"}>› ${esc(u.name)}${u.active ? "" : " (pasif)"}</option>`).join("")}</optgroup>`).join("");
+      if (selId) f.unit_id.value = selId;
+      if (!tree.length) toast('Henüz departman yok; "+ Yeni" ile ekleyin.', 5000);
+    };
+    await fill(o?.unit_id);
+    box.querySelector("#newdep").onclick = async () => {
+      const tree = await load();
+      const dep = prompt(`Departman adı (mevcut: ${tree.map((d) => d.name).join(", ") || "yok"}):`);
+      if (!dep) return;
+      try {
+        let d = tree.find((x) => x.name.toLocaleLowerCase("tr") === dep.trim().toLocaleLowerCase("tr"));
+        if (!d) d = await api("/api/org-units", { method: "POST", body: { name: dep } });
+        const un = prompt(`"${d.name}" altında birim adı (boş bırakırsanız departmanın tamamı seçilir):`);
+        let sel = d.id;
+        if (un && un.trim()) {
+          const ex = (d.units || []).find((x) => x.name.toLocaleLowerCase("tr") === un.trim().toLocaleLowerCase("tr"));
+          sel = ex ? ex.id : (await api("/api/org-units", { method: "POST", body: { name: un, parent_id: d.id } })).id;
+        }
+        await fill(sel); toast("Eklendi");
+      } catch (e) { toast(e.message, 5000); }
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { unit_id: +f.unit_id.value, role: f.role.value, owner_name: f.owner_name.value, owner_email: f.owner_email.value, is_primary: f.is_primary.checked, note: f.note.value };
+      try { await api(o ? `/api/supplier-owners/${o.id}` : `/api/suppliers/${sid}/owners`, { method: o ? "PUT" : "POST", body }); closeModal(); toast("Kaydedildi"); after && after(); }
+      catch (err) { toast(err.message, 5000); }
+    };
+  });
+}
+
+function ownersCard(s) {
+  const canW = can("supplier:write");
+  const list = s.owners || [];
+  return `<div class="card"><div class="page-head" style="margin-bottom:6px"><h2 style="margin:0">Sahiplik</h2>${canW ? `<button class="sm" id="addown">+ Sahiplik ekle</button>` : ""}</div>
+    ${list.length ? `<table class="dense"><tbody>${list.map((o) => `<tr><td><b>${esc(o.label)}</b>${o.is_primary ? ` <span class="badge b-ok">birincil</span>` : ""}
+        <div class="small muted">${esc(o.role)}${o.owner_name ? " · " + esc(o.owner_name) : ""}${o.owner_email ? ` · <a href="mailto:${esc(o.owner_email)}">${esc(o.owner_email)}</a>` : ""}${o.note ? " · " + esc(o.note) : ""}</div></td>
+        <td style="white-space:nowrap;text-align:right">${canW ? `<button class="sm" data-edo="${o.id}">Düzenle</button> <button class="sm danger" data-delo="${o.id}">Sil</button>` : ""}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty small">Bu tedarikçiden sorumlu departman/birim atanmadı.</div>`}</div>`;
+}
+
+function bindOwners(root, s) {
+  const re = () => router();
+  const add = root.querySelector("#addown"); if (add) add.onclick = () => ownerForm(s.id, null, re);
+  root.querySelectorAll("[data-edo]").forEach((b) => (b.onclick = () => ownerForm(s.id, s.owners.find((o) => o.id == b.dataset.edo), re)));
+  root.querySelectorAll("[data-delo]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Sahiplik kaydı silinsin mi?")) return;
+    try { await api(`/api/supplier-owners/${b.dataset.delo}`, { method: "DELETE" }); re(); } catch (e) { toast(e.message); }
+  }));
+}
+
 async function viewSuppliers() {
   const list = await api("/api/suppliers");
   $app.innerHTML = `
   <div class="page-head"><div><h1>Tedarikçiler</h1><div class="muted">${list.length} kayıt</div></div>
-    <div class="actions"><button id="imp" data-perm="supplier:write">İçe aktar</button><button class="primary" id="add" data-perm="supplier:write">+ Yeni tedarikçi</button></div></div>
+    <div class="actions"><button id="org">Departmanlar</button><button id="imp" data-perm="supplier:write">İçe aktar</button><button class="primary" id="add" data-perm="supplier:write">+ Yeni tedarikçi</button></div></div>
   <div class="card">
-    <div class="filters"><input id="q" placeholder="Ara (ad, kategori, domain)…" style="min-width:260px">
-      <select id="fr"><option value="">Tüm riskler</option><option>yüksek</option><option>orta</option><option>düşük</option><option>bilinmiyor</option></select></div>
-    <div class="table-wrap"><table><thead><tr><th>Tedarikçi</th><th>Kategori</th><th>Kritiklik</th><th>Domain'ler</th><th>Denetim</th><th>Siber</th><th>Risk</th><th class="num">Açık bulgu</th><th>Durum</th></tr></thead>
+    <div class="filters"><input id="q" placeholder="Ara (ad, kategori, domain, departman, sorumlu)…" style="min-width:260px">
+      <select id="fr"><option value="">Tüm riskler</option><option>yüksek</option><option>orta</option><option>düşük</option><option>bilinmiyor</option></select>
+      <select id="fd"><option value="">Tüm departmanlar</option>${deptFilterOptions(list)}<option value="-">Sahibi atanmamış</option></select></div>
+    <div class="table-wrap"><table><thead><tr><th>Tedarikçi</th><th>Kategori</th><th>Departman</th><th>Kritiklik</th><th>Domain'ler</th><th>Denetim</th><th>Siber</th><th>Risk</th><th class="num">Açık bulgu</th><th>Durum</th></tr></thead>
     <tbody id="tb"></tbody></table></div></div>`;
   const draw = () => {
-    const q = document.getElementById("q").value.toLowerCase();
-    const fr = document.getElementById("fr").value;
-    const rows = list.filter((s) => (!fr || s.summary.risk === fr) &&
-      (!q || [s.name, s.category, ...s.domains].join(" ").toLowerCase().includes(q)));
+    const q = document.getElementById("q").value.toLocaleLowerCase("tr");
+    const fr = document.getElementById("fr").value, fd = document.getElementById("fd").value;
+    const rows = list.filter((s) => (!fr || s.summary.risk === fr) && matchDept(s, fd) &&
+      (!q || [s.name, s.category, ...s.domains, ...(s.owners || []).flatMap((o) => [o.label, o.owner_name])].join(" ").toLocaleLowerCase("tr").includes(q)));
     document.getElementById("tb").innerHTML = rows.length ? rows.map((s) => `<tr>
       <td><a href="#/tedarikci/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.country || "")}</div></td>
-      <td>${esc(s.category || "—")}</td><td>${esc(s.criticality)}</td>
+      <td>${esc(s.category || "—")}</td><td class="small">${ownerChips(s.owners)}</td><td>${esc(s.criticality)}</td>
       <td><div class="chips">${s.domains.map((d) => `<span class="chip">${esc(d)}</span>`).join("") || `<span class="muted">—</span>`}</div></td>
       <td>${num(s.summary.audit_score)} ${s.summary.audit_decision ? decisionBadge(s.summary.audit_decision) : ratingBadge(s.summary.audit_rating)}</td><td>${gradeBox(s.summary.intel_grade)}</td>
       <td>${riskBadge(s.summary.risk)}</td><td class="num">${s.summary.open_findings}</td><td>${statusBadge(s.status)}</td></tr>`).join("")
-      : `<tr><td colspan="9" class="empty">Kayıt yok.</td></tr>`;
+      : `<tr><td colspan="10" class="empty">Kayıt yok.</td></tr>`;
   };
   document.getElementById("q").oninput = draw;
   document.getElementById("fr").onchange = draw;
+  document.getElementById("fd").onchange = draw;
+  document.getElementById("org").onclick = () => orgUnitsModal(() => router());
   document.getElementById("add").onclick = onboardModal;
   document.getElementById("imp").onclick = importModal;
   draw();
@@ -416,7 +562,7 @@ async function viewSupplier(id, tab = "ozet") {
     !(k === "bildirimler" && !can("notify:send")) && !(k === "istihbarat" && isSupplier()) && !(k === "sozlesmeler" && !can("contract:read")));
   $app.innerHTML = `
   <div class="page-head"><div><div class="small"><a href="#/tedarikciler">← Tedarikçiler</a></div>
-    <h1>${esc(s.name)}</h1><div class="muted">${esc([s.category, s.country, s.tier_name].filter(Boolean).join(" · ") || "—")} · Kritiklik: <b>${esc(s.criticality)}</b> · ${statusBadge(s.status)}</div></div>
+    <h1>${esc(s.name)}</h1><div class="muted">${esc([s.category, s.country, s.tier_name].filter(Boolean).join(" · ") || "—")} · Kritiklik: <b>${esc(s.criticality)}</b> · ${statusBadge(s.status)}${s.owners && s.owners.length ? ` · Sahip: <b>${esc(s.owners[0].label)}</b>${s.owners[0].owner_name ? ` (${esc(s.owners[0].owner_name)})` : ""}` : ""}</div></div>
     <div class="actions">${["aktif", "askıda"].includes(s.status) ? `<button id="offb" data-perm="supplier:write">Çıkarma sürecini başlat</button>` : ""}<button id="edit" data-perm="supplier:write">Düzenle</button><a class="btn" href="#/rapor/${s.id}" data-perm="report:read">Rapor</a><button id="newSelf" data-perm="audit:write">Öz-değerlendirme gönder</button><button class="primary" id="newAudit" data-perm="audit:write">+ Denetim planla</button></div></div>
   <div class="kpis">
     <div class="kpi"><div class="l">Risk seviyesi</div><div class="v">${riskBadge(sm.risk)}</div></div>
@@ -444,7 +590,8 @@ async function viewSupplier(id, tab = "ozet") {
       <tr><th>Kayıt tarihi</th><td>${fmtDate(s.created_at)}</td></tr></tbody></table>
       ${s.notes ? `<h3>Notlar</h3><div style="white-space:pre-wrap">${esc(s.notes)}</div>` : ""}
       <div style="margin-top:16px"><button class="danger sm" id="del" data-perm="supplier:write">Tedarikçiyi sil</button></div></div>
-      <div class="card"><h2>Öncelikli açık bulgular</h2>${findingsTable(s.findings.filter((f) => f.status !== "kapandı").slice(0, 8), { compact: true })}</div></div>`;
+      <div>${s.owners ? ownersCard(s) : ""}<div class="card"><h2>Öncelikli açık bulgular</h2>${findingsTable(s.findings.filter((f) => f.status !== "kapandı").slice(0, 8), { compact: true })}</div></div></div>`;
+    if (s.owners) bindOwners(T, s);
     document.getElementById("del").onclick = async () => {
       if (!confirm(`"${s.name}" ve tüm denetim/bulgu/tarama kayıtları silinsin mi?`)) return;
       await api(`/api/suppliers/${s.id}`, { method: "DELETE" });

@@ -421,6 +421,31 @@ CREATE TABLE IF NOT EXISTS sso_states (
     created   REAL NOT NULL
 );
 
+-- Kurum içi departman → birim ağacı ve tedarikçi sahiplikleri
+CREATE TABLE IF NOT EXISTS org_units (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    parent_id   INTEGER REFERENCES org_units(id) ON DELETE RESTRICT,   -- NULL = departman
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS supplier_owners (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    supplier_id  INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    unit_id      INTEGER NOT NULL REFERENCES org_units(id) ON DELETE RESTRICT,
+    role         TEXT NOT NULL DEFAULT 'iş sahibi',   -- iş sahibi / teknik sorumlu / bütçe sahibi / kullanıcı birim / diğer
+    owner_name   TEXT,
+    owner_email  TEXT,
+    is_primary   INTEGER NOT NULL DEFAULT 0,
+    note         TEXT,
+    created_by   TEXT,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_owners_supplier ON supplier_owners(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_owners_unit ON supplier_owners(unit_id);
+
 CREATE TABLE IF NOT EXISTS ai_runs (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     audit_id       INTEGER NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
