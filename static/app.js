@@ -111,7 +111,9 @@ async function router() {
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (map[top] ?? top)));
   document.body.classList.remove("nav-open");
   const act = document.querySelector("#nav a.active");
-  document.getElementById("crumb").textContent = act ? act.textContent.trim() : "";
+  document.getElementById("crumb").textContent = act ? act.textContent.trim() : top === "alarmlar" ? "Alarmlar" : "";
+  const bell = document.getElementById("bell");
+  if (bell) bell.classList.toggle("on", top === "alarmlar");
   for (const [re, fn] of routes) {
     const m = h.match(re);
     if (m) {
@@ -151,7 +153,7 @@ async function boot() {
   document.getElementById("nav").classList.remove("hidden");
   const um = document.getElementById("usermenu");
   um.classList.remove("hidden");
-  um.innerHTML = `${themeButton()}<button class="icon-btn" id="pw" title="Parola değiştir" aria-label="Parola değiştir">${icon("key")}</button>
+  um.innerHTML = `${can("alerts:read") ? `<a class="btn icon-btn bell" href="#/alarmlar" id="bell" title="Alarmlar" aria-label="Alarmlar">${icon("bell")}<span id="bellc"></span></a>` : ""}${themeButton()}<button class="icon-btn" id="pw" title="Parola değiştir" aria-label="Parola değiştir">${icon("key")}</button>
     <div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
     <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>
     <button class="icon-btn" id="logout" title="Çıkış" aria-label="Çıkış">${icon("logout")}</button>`;
