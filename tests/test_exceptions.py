@@ -84,6 +84,18 @@ def test_self_approval_blocked(w):
     exp = (dt.date.today() + dt.timedelta(days=30)).isoformat()
     e = w["admin"].post(f"/api/findings/{fid}/exceptions", json={"type": "risk kabulü", "reason": "Yönetici kendi talebi", "expires_at": exp}).json()
     assert w["admin"].post(f"/api/exceptions/{e['id']}/decide", json={"decision": "approve"}).status_code == 403
+    row = next(x for x in w["admin"].get("/api/exceptions").json() if x["id"] == e["id"])
+    assert "Kendi" in row["blocked"]                                  # onay ekranı düğmeyi göstermez
+
+
+def test_decide_block_rules():
+    admin, auditor = {"id": 1, "role": "admin"}, {"id": 2, "role": "auditor"}
+    waiver = {"status": "beklemede", "type": "risk kabulü", "requested_by": 2}
+    assert exceptions.decide_block(waiver, admin) is None
+    assert "yönetici" in exceptions.decide_block(waiver, auditor)
+    assert "Kendi" in exceptions.decide_block({**waiver, "requested_by": 1}, admin)
+    assert exceptions.decide_block({**waiver, "type": "itiraz"}, auditor) is None
+    assert "sonuçlandı" in exceptions.decide_block({**waiver, "status": "onaylandı"}, admin)
 
 
 def test_capa_comments(w, monkeypatch):

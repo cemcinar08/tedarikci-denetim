@@ -2115,7 +2115,7 @@ async function viewApprovals() {
       <div class="small" style="margin-top:4px">${esc(x.reason)}</div>${x.compensating_controls ? `<div class="small muted">Telafi edici: ${esc(x.compensating_controls)}</div>` : ""}</td>
     <td class="small">${esc(x.requested_by_name || "")}<div class="muted">${fmtDT(x.requested_at + "Z")}</div></td>
     <td class="small">${x.expires_at ? fmtDate(x.expires_at) : "—"}</td>
-    <td>${actions ? `<div class="actions"><input data-cm="${x.id}" placeholder="Yorum (red için zorunlu)" style="width:200px"><button class="sm danger" data-rj="${x.id}">Reddet</button><button class="sm primary" data-ap="${x.id}">Onayla</button></div>`
+    <td>${actions && x.blocked ? `<span class="small muted">${esc(x.blocked)}</span>` : actions ? `<div class="actions"><input data-cm="${x.id}" placeholder="Yorum (red için zorunlu)" style="width:200px"><button class="sm danger" data-rj="${x.id}">Reddet</button><button class="sm primary" data-ap="${x.id}">Onayla</button></div>`
       : `${statusBadge(x.status)}<div class="small muted">${esc(x.decided_by_name || "")} ${x.decision_comment ? "— " + esc(x.decision_comment) : ""}</div>`}</td></tr>`;
   $app.innerHTML = `<div class="page-head"><div><h1>Onaylar</h1><div class="muted">Bulgu itirazları (denetçi onayı) ve risk kabulü talepleri (yönetici onayı; kendi talebinizi onaylayamazsınız)</div></div></div>
     <div class="card flush"><div class="card-head"><h2>Bekleyen talepler</h2><span class="small muted">${pend.length}</span></div>

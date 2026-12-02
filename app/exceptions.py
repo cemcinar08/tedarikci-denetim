@@ -53,6 +53,17 @@ def can_decide(kind: str, user: dict) -> bool:
     return has_perm(user, "risk:accept") if kind == "risk kabulü" else has_perm(user, "finding:write")
 
 
+def decide_block(e: dict, user: dict) -> Optional[str]:
+    """Saf: kullanıcı bu talebe karar veremiyorsa nedeni; verebiliyorsa None."""
+    if e["status"] != "beklemede":
+        return "Bu talep zaten sonuçlandı."
+    if not can_decide(e["type"], user):
+        return "Risk kabulünü yalnızca yönetici onaylayabilir." if e["type"] == "risk kabulü" else "Yetkiniz yok."
+    if e["type"] == "risk kabulü" and e.get("requested_by") and e["requested_by"] == user.get("id"):
+        return "Kendi risk kabulü talebinizi onaylayamazsınız (görevler ayrılığı)."
+    return None
+
+
 # ------------------------------------------------------------------ servis
 def expire_waivers(db, today: Optional[dt.date] = None) -> int:
     """Süresi dolan risk kabullerini sonlandırır, bulguyu yeniden açar. Zamanlayıcı ve okuma uçları çağırır."""
@@ -103,7 +114,11 @@ def list_exceptions(status: Optional[str] = None, type: Optional[str] = None):
         q += " AND e.type=?"; p.append(type)
     with get_db() as db:
         expire_waivers(db)
-        return rows(db.execute(q + " ORDER BY e.status='beklemede' DESC, e.id DESC LIMIT 500", p).fetchall())
+        out = rows(db.execute(q + " ORDER BY e.status='beklemede' DESC, e.id DESC LIMIT 500", p).fetchall())
+    u = current_user()
+    for e in out:
+        e["blocked"] = decide_block(e, u) if e["status"] == "beklemede" else None
+    return out
 
 
 @router.get("/api/findings/{fid}/exceptions")
@@ -146,14 +161,11 @@ def decide(eid: int, body: DecisionIn):
     u = current_user()
     with get_db() as db:
         e = _get(db, eid)
-        if e["status"] != "beklemede":
-            raise HTTPException(409, "Bu talep zaten sonuçlandı.")
-        if not can_decide(e["type"], u):
-            raise HTTPException(403, "Risk kabulünü yalnızca yönetici onaylayabilir." if e["type"] == "risk kabulü" else "Yetkiniz yok.")
+        why = decide_block(e, u)
+        if why:
+            raise HTTPException(409 if e["status"] != "beklemede" else 403, why)
         if body.decision == "reject" and not (body.comment or "").strip():
             raise HTTPException(422, "Red için gerekçe yazın.")
-        if e["requested_by"] and e["requested_by"] == u.get("id") and e["type"] == "risk kabulü":
-            raise HTTPException(403, "Kendi risk kabulü talebinizi onaylayamazsınız (görevler ayrılığı).")
         db.execute("UPDATE finding_exceptions SET status=?, decided_by=?, decided_by_name=?, decided_at=datetime('now'), decision_comment=? "
                    "WHERE id=?", ("onaylandı" if body.decision == "approve" else "reddedildi", u.get("id"), u.get("name"), body.comment, eid))
         new = outcome(e["type"], body.decision)
