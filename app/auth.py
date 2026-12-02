@@ -396,7 +396,8 @@ def _email(v: str) -> str:
 def auth_status(request: Request):
     with get_db() as db:
         setup = db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
-    return {"setup_required": setup, "user": user_from_token(_token(request))}
+        org = db.execute("SELECT value FROM settings WHERE key='org_name'").fetchone()
+    return {"setup_required": setup, "user": user_from_token(_token(request)), "org_name": (org[0] if org else "") or ""}
 
 
 @router.post("/api/auth/setup")

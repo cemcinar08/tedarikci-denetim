@@ -109,6 +109,9 @@ async function router() {
   const top = h.split("/")[1] || "";
   const map = { capa: "capa", tedarikci: isSupplier() ? "" : "tedarikciler", denetim: "denetimler", tarama: "istihbarat", rapor: "tedarikciler", "soru-seti": "soru-setleri" };
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (map[top] ?? top)));
+  document.body.classList.remove("nav-open");
+  const act = document.querySelector("#nav a.active");
+  document.getElementById("crumb").textContent = act ? act.textContent.trim() : "";
   for (const [re, fn] of routes) {
     const m = h.match(re);
     if (m) {
@@ -133,48 +136,72 @@ function applyPerms(root = document) {
   root.querySelectorAll("[data-hide-role]").forEach((el) => { if (ME && el.dataset.hideRole === ME.role) el.classList.add("hidden"); });
 }
 
+const icon = (name, cls = "ic") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const initials = (n) => (n || "?").split(/\s+/).filter((w) => /^\p{L}/u.test(w)).slice(0, 2).map((w) => w[0].toLocaleUpperCase("tr")).join("");
+let ORG = "";
+
 async function boot() {
   const st = await api("/api/auth/status");
+  ORG = st.org_name || "";
+  document.getElementById("brandOrg").textContent = ORG;
   if (st.setup_required) return showSetup();
   if (!st.user) return showLogin();
   ME = await api("/api/me");
+  document.body.classList.remove("auth");
   document.getElementById("nav").classList.remove("hidden");
   const um = document.getElementById("usermenu");
   um.classList.remove("hidden");
-  um.innerHTML = `<div class="who"><b>${esc(ME.name)}</b><div class="small muted">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
-    ${can("alerts:read") ? `<a class="btn sm" href="#/alarmlar" id="bell" title="Alarmlar">🔔 <span id="bellc"></span></a>` : ""}${themeButton()}<button class="sm" id="pw">Parola</button><button class="sm" id="logout">Çıkış</button>`;
+  um.innerHTML = `${themeButton()}<button class="icon-btn" id="pw" title="Parola değiştir" aria-label="Parola değiştir">${icon("key")}</button>
+    <div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
+    <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>
+    <button class="icon-btn" id="logout" title="Çıkış" aria-label="Çıkış">${icon("logout")}</button>`;
+  document.getElementById("menuBtn").onclick = (e) => { e.stopPropagation(); document.body.classList.toggle("nav-open"); };
+  document.querySelector(".shell").addEventListener("click", () => document.body.classList.remove("nav-open"));
   bindTheme(um);
   if (can("alerts:read")) { refreshBell(); setInterval(refreshBell, 300000); }
   document.getElementById("logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); location.hash = "#/"; location.reload(); };
   document.getElementById("pw").onclick = passwordForm;
   applyPerms();
+  // içi boş kalan menü başlıklarını gizle
+  let grp = null, any = false;
+  for (const el of document.getElementById("nav").children) {
+    if (el.classList.contains("nav-group")) { if (grp) grp.classList.toggle("hidden", !any); grp = el; any = false; }
+    else if (!el.classList.contains("hidden")) any = true;
+  }
+  if (grp) grp.classList.toggle("hidden", !any);
   if (isSupplier() && (!location.hash || location.hash === "#/")) location.hash = `#/tedarikci/${ME.supplier_id}`;
   router();
 }
 
 function authShell(html) {
+  document.body.classList.add("auth");
   document.getElementById("nav").classList.add("hidden");
   document.getElementById("usermenu").classList.add("hidden");
-  $app.innerHTML = `<div class="theme-float">${themeButton()}</div><div class="card login-box">${html}</div>`;
+  $app.innerHTML = `<div class="auth-wrap"><section class="auth-side"><div class="brand"><span class="brand-mark">TD</span><div><div class="brand-name">Tedarikçi Denetim</div>
+      <div class="brand-org">${esc(ORG)}</div></div></div>
+      <div class="auth-copy"><h2>Tedarikçi risk ve denetim yönetimi</h2>
+        <ul><li>Denetim, bulgu ve CAPA süreçleri tek yerde</li><li>Sertifika, sözleşme ve termin takibi</li><li>Rol bazlı erişim ve işlem kaydı</li></ul></div>
+      <div class="auth-foot">Yetkisiz erişim yasaktır. Tüm işlemler kayıt altına alınır.</div></section>
+    <section class="auth-main"><div class="theme-float">${themeButton()}</div><div class="login-box">${html}</div></section></div>`;
   bindTheme($app);
 }
 
 // ---------------------------------------------------------------- tema (açık / koyu)
 const currentTheme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-const themeButton = () => `<button class="sm theme-toggle" data-theme-toggle title="${currentTheme() === "dark" ? "Açık temaya geç" : "Koyu temaya geç"}" aria-label="Temayı değiştir">${currentTheme() === "dark" ? "☀" : "☾"}</button>`;
+const themeButton = () => `<button class="icon-btn" data-theme-toggle title="${currentTheme() === "dark" ? "Açık temaya geç" : "Koyu temaya geç"}" aria-label="Temayı değiştir">${icon(currentTheme() === "dark" ? "sun" : "moon")}</button>`;
 function bindTheme(root) {
   root.querySelectorAll("[data-theme-toggle]").forEach((b) => (b.onclick = () => {
     const next = currentTheme() === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem("theme", next); } catch { /* özel pencere */ }
-    document.querySelectorAll("[data-theme-toggle]").forEach((x) => { x.textContent = next === "dark" ? "☀" : "☾"; x.title = next === "dark" ? "Açık temaya geç" : "Koyu temaya geç"; });
+    document.querySelectorAll("[data-theme-toggle]").forEach((x) => { x.innerHTML = icon(next === "dark" ? "sun" : "moon"); x.title = next === "dark" ? "Açık temaya geç" : "Koyu temaya geç"; });
   }));
 }
 
 async function showLogin() {
   const sso = await api("/api/auth/sso/config").catch(() => ({ enabled: false }));
   const err = new URLSearchParams(location.hash.split("?")[1] || "").get("sso_error");
-  authShell(`<h1>Giriş</h1><div class="muted" style="margin-bottom:16px">Tedarikçi Denetim</div>
+  authShell(`<h1>Oturum aç</h1><div class="muted" style="margin-bottom:20px">Kurumsal hesabınızla giriş yapın</div>
     ${err ? `<div class="card" style="background:var(--bad-bg);color:var(--bad);border-color:var(--bad-bd)">${esc(decodeURIComponent(err))}</div>` : ""}
     ${sso.enabled ? `<a class="btn" style="width:100%;justify-content:center;margin-bottom:14px" href="/api/auth/sso/start">${esc(sso.button_label)}</a>
       <div class="small muted" style="text-align:center;margin-bottom:10px">veya e-posta ve parola ile</div>` : ""}
@@ -1749,7 +1776,7 @@ async function auditExtras(a) {
   const canUp = can("evidence:write") && (!isSupplier() || (a.respondent === "tedarikçi" && ["gönderildi", "yanıtlanıyor", "revizyon istendi"].includes(a.status)));
   const drawSlots = (list) => $app.querySelectorAll(".ev-slot").forEach((slot) => {
     const mine = list.filter((e) => e.question_id === slot.dataset.ev);
-    slot.innerHTML = `${mine.length ? `<div class="ev-list">${mine.map((e) => `<a class="chip" href="/api/evidence/${e.id}/download" title="${esc(e.original_name)}">📎 ${esc((e.title || e.original_name).slice(0, 40))}</a>${OCR_FILE.test(e.original_name) ? `<button type="button" class="sm" data-ocr="${e.id}" title="Belgedeki yazıyı oku">${e.ocr_done ? "Metin" : "Oku"}</button>` : ""}`).join(" ")}</div>` : ""}
+    slot.innerHTML = `${mine.length ? `<div class="ev-list">${mine.map((e) => `<a class="chip" href="/api/evidence/${e.id}/download" title="${esc(e.original_name)}">${icon("clip", "ic sm")} ${esc((e.title || e.original_name).slice(0, 40))}</a>${OCR_FILE.test(e.original_name) ? `<button type="button" class="sm" data-ocr="${e.id}" title="Belgedeki yazıyı oku">${e.ocr_done ? "Metin" : "Oku"}</button>` : ""}`).join(" ")}</div>` : ""}
       ${canUp ? `<button type="button" class="sm ev-up">+ Kanıt</button>` : ""}`;
     slot.querySelectorAll("[data-ocr]").forEach((b) => (b.onclick = () => ocrModal(+b.dataset.ocr, async () => drawSlots(await api(`/api/evidence?audit_id=${a.id}`)))));
     const up = slot.querySelector(".ev-up");
@@ -2076,7 +2103,7 @@ async function contractsTab(T, s) {
       <td>${contractBadge(c)}</td><td class="small">${c.notice_deadline ? fmtDate(c.notice_deadline) + `<div class="muted">${c.notice_days} gün önce</div>` : "—"}</td>
       <td class="num">${c.value != null ? Number(c.value).toLocaleString("tr-TR") + " " + esc(c.currency || "") : "—"}</td>
       <td class="small">${[c.has_dpa && "Veri işleme (DPA)", c.has_nda && "Gizlilik (NDA)", c.has_security_clause && "Güvenlik maddesi"].filter(Boolean).map((x) => `<span class="badge b-ok">${x}</span>`).join(" ") || `<span class="badge b-warn">eksik</span>`}</td>
-      <td class="small">${files.filter((f) => f.contract_id === c.id).map((f) => `<a href="/api/evidence/${f.id}/download">📎 ${esc(f.title || f.original_name)}</a>`).join("<br>") || "—"}</td>
+      <td class="small">${files.filter((f) => f.contract_id === c.id).map((f) => `<a href="/api/evidence/${f.id}/download">${icon("clip", "ic sm")} ${esc(f.title || f.original_name)}</a>`).join("<br>") || "—"}</td>
       <td style="white-space:nowrap" data-perm="contract:write"><button class="sm" data-cu="${c.id}">Dosya</button> <button class="sm" data-ce="${c.id}">Düzenle</button></td></tr>`).join("")}</tbody></table></div>`
     : `<div class="empty small">Sözleşme kaydı yok.</div>`}</div>`;
   const form = (c = { currency: "TRY", notice_days: 0 }) => modal(`<h2>${c.id ? "Sözleşmeyi düzenle" : "Yeni sözleşme"}</h2><form id="cf">
@@ -2180,7 +2207,7 @@ async function pendingAssessments() {
 
 // ================================================================ ALARMLAR & ZAMANLAYICI
 async function refreshBell() {
-  try { const r = await api("/api/alerts?unread=true&limit=1"); const el = document.getElementById("bellc"); if (el) { el.textContent = r.unread || ""; el.className = r.unread ? "badge b-bad" : ""; } } catch { /* sessiz */ }
+  try { const r = await api("/api/alerts?unread=true&limit=1"); const el = document.getElementById("bellc"); if (el) { el.textContent = r.unread || ""; el.className = r.unread ? "nav-count" : ""; } } catch { /* sessiz */ }
 }
 const ALERT_SEV = { kritik: "b-crit", yüksek: "b-bad", orta: "b-warn", bilgi: "" };
 const alertLink = (a) => ({ scan: `#/tarama/${a.entity_id}`, capa: `#/capa/${a.entity_id}`, audit: `#/denetim/${a.entity_id}`, contract: `#/tedarikci/${a.supplier_id}/sozlesmeler`,
