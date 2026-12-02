@@ -117,6 +117,8 @@ PERMS: list[tuple[str, str, Optional[str]]] = [
     ("GET", r"/api/integrations/.*", "settings:manage"), ("PUT", r"/api/integrations/.*", "settings:manage"),
     ("POST", r"/api/integrations/ticketing/test", "settings:manage"),
     ("GET", r"/api/tickets", "ticket:read"), ("POST", r"/api/tickets", "finding:write"), ("POST", rf"/api/tickets/{_R}/sync", "finding:write"),
+    ("GET", r"/api/test-accounts", "user:manage"), ("POST", r"/api/test-accounts", "user:manage"),
+    ("DELETE", r"/api/test-accounts", "user:manage"),
     ("GET", r"/api/roles", "user:manage"), ("GET", r"/api/audit-logs", "auditlog:read"),
 ]
 _COMPILED = [(m, re.compile(f"^{p}$"), perm) for m, p, perm in PERMS]
@@ -517,6 +519,62 @@ def create_user(body: UserIn):
                           body.supplier_id if body.role == "supplier" else None, int(body.active))).lastrowid
         log("user.create", "user", uid, {"email": email, "role": body.role, "supplier_id": body.supplier_id}, db=db)
         return row(db.execute(USER_SELECT + " WHERE u.id=?", (uid,)).fetchone())
+
+
+# ------------------------------------------------------------------ test hesapları
+TEST_DOMAIN = "test.local"
+TEST_DEPARTMENTS = [("IT", "it"), ("İç Denetim", "icdenetim"), ("Hukuk", "hukuk")]
+TEST_TITLES = [("Yönetici", "yonetici", "admin"), ("Sorumlu", "sorumlu", "auditor")]   # unvan → sistem rolü
+
+
+def test_accounts() -> list[dict]:
+    """Saf: departman × unvan test hesabı tanımları."""
+    return [{"department": d, "title": t, "role": role, "name": f"{d} {t} (test)", "email": f"{dk}.{tk}@{TEST_DOMAIN}"}
+            for d, dk in TEST_DEPARTMENTS for t, tk, role in TEST_TITLES]
+
+
+def _test_rows(db) -> list[dict]:
+    emails = [a["email"] for a in test_accounts()]
+    return rows(db.execute(USER_SELECT + f" WHERE u.email IN ({','.join('?' * len(emails))}) ORDER BY u.id", emails).fetchall())
+
+
+@router.get("/api/test-accounts")
+def list_test_accounts():
+    with get_db() as db:
+        have = {u["email"]: u for u in _test_rows(db)}
+    return [{**a, "user": have.get(a["email"])} for a in test_accounts()]
+
+
+@router.post("/api/test-accounts")
+def create_test_accounts():
+    """Test hesaplarını oluşturur (varsa yeniden etkinleştirir) ve hepsine yeni rastgele ortak parola verir.
+    Parola yalnızca bu yanıtta görünür. Departmanlar da (IT, İç Denetim, Hukuk) yoksa eklenir."""
+    from .ownership import ensure_unit
+    pw = "Test-" + secrets.token_urlsafe(9)
+    with get_db() as db:
+        for a in test_accounts():
+            ensure_unit(db, a["department"])
+            h, rid = hash_password(pw), role_id(db, a["role"])
+            cur = db.execute("SELECT id FROM users WHERE email=?", (a["email"],)).fetchone()
+            if cur:
+                db.execute("UPDATE users SET name=?, password_hash=?, role_id=?, supplier_id=NULL, active=1 WHERE id=?",
+                           (a["name"], h, rid, cur[0]))
+                db.execute("DELETE FROM sessions WHERE user_id=?", (cur[0],))
+            else:
+                db.execute("INSERT INTO users (name, email, password_hash, role_id) VALUES (?,?,?,?)", (a["name"], a["email"], h, rid))
+        log("user.test_accounts_created", "user", None, {"count": len(test_accounts())}, db=db)
+    return {"password": pw, "accounts": list_test_accounts()}
+
+
+@router.delete("/api/test-accounts")
+def disable_test_accounts():
+    with get_db() as db:
+        ids = [u["id"] for u in _test_rows(db)]
+        for uid in ids:
+            db.execute("UPDATE users SET active=0 WHERE id=?", (uid,))
+            db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        log("user.test_accounts_disabled", "user", None, {"count": len(ids)}, db=db)
+    return {"disabled": len(ids)}
 
 
 @router.put("/api/users/{uid}")

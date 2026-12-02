@@ -1506,12 +1506,41 @@ async function viewReport(id) {
 // ================================================================ KULLANICILAR & SEVİYELER
 const ROLE_TR = { admin: "Yönetici", auditor: "Denetçi", supplier: "Tedarikçi", viewer: "İzleyici" };
 
+async function testAccountsModal() {
+  const draw = (list, pw) => {
+    document.getElementById("tab-b").innerHTML = `
+      ${pw ? `<div class="card" style="background:var(--warn-bg);border-color:var(--warn-bd);margin-bottom:10px"><b>Ortak parola:</b> <code id="tpw" style="font-size:15px">${esc(pw)}</code>
+        <button class="sm" id="tcopy">Kopyala</button><div class="small" style="margin-top:4px">Bu parola yalnızca şimdi gösterilir. Kaybederseniz "Yeniden oluştur" ile yeni parola alın.</div></div>` : ""}
+      <table class="dense"><thead><tr><th>Departman</th><th>Unvan</th><th>Sistem rolü</th><th>E-posta (kullanıcı adı)</th><th>Durum</th></tr></thead><tbody>
+      ${list.map((a) => `<tr><td>${esc(a.department)}</td><td><b>${esc(a.title)}</b></td><td>${esc(ROLE_TR[a.role] || a.role)}</td><td><code>${esc(a.email)}</code></td>
+        <td>${a.user ? (a.user.active ? `<span class="badge b-ok">aktif</span>` : `<span class="badge">pasif</span>`) : `<span class="muted small">yok</span>`}</td></tr>`).join("")}</tbody></table>`;
+    const c = document.getElementById("tcopy");
+    if (c) c.onclick = () => navigator.clipboard.writeText(pw).then(() => toast("Kopyalandı"));
+  };
+  modal(`<h2>Test hesapları</h2>
+    <div class="small muted" style="margin-bottom:10px">IT, İç Denetim ve Hukuk için <b>Yönetici</b> (sistem rolü: Yönetici) ve <b>Sorumlu</b> (sistem rolü: Denetçi) test hesapları.
+      Oluşturunca departmanlar da eklenir. İşiniz bitince <b>Pasifleştir</b> ile kapatın; Yönetici test hesapları tam yetkilidir.</div>
+    <div id="tab-b"><span class="spinner"></span></div>
+    <div class="actions" style="justify-content:flex-end;margin-top:10px"><button class="danger" id="toff">Pasifleştir</button><button class="primary" id="ton">Oluştur / yeniden oluştur</button><button id="tclose">Kapat</button></div>`, (box) => {
+    box.style.maxWidth = "780px";
+    box.querySelector("#tclose").onclick = () => { closeModal(); router(); };
+    box.querySelector("#ton").onclick = async () => {
+      try { const r = await api("/api/test-accounts", { method: "POST" }); draw(r.accounts, r.password); toast("Test hesapları hazır"); } catch (e) { toast(e.message); }
+    };
+    box.querySelector("#toff").onclick = async () => {
+      if (!confirm("Tüm test hesapları pasifleştirilsin ve oturumları kapatılsın mı?")) return;
+      try { const r = await api("/api/test-accounts", { method: "DELETE" }); toast(`${r.disabled} hesap pasifleştirildi`); draw(await api("/api/test-accounts")); } catch (e) { toast(e.message); }
+    };
+  });
+  draw(await api("/api/test-accounts"));
+}
+
 async function viewUsers() {
   const [users, sups, tiers] = await Promise.all([api("/api/users"), api("/api/suppliers"), api("/api/supplier-tiers")]);
   $app.innerHTML = `<div class="page-head"><div><h1>Kullanıcılar</h1><div class="muted">Roller: <b>Yönetici</b> her şey · <b>Denetçi</b> denetim, bulgu, CAPA onayı · <b>İzleyici</b> salt okunur · <b>Tedarikçi</b> yalnızca kendi firmasının kayıtları ve CAPA girişi</div></div>
-    <div class="actions"><button class="primary" id="nu">+ Kullanıcı</button></div></div>
+    <div class="actions"><button id="tacc">Test hesapları</button><button class="primary" id="nu">+ Kullanıcı</button></div></div>
   <div class="card"><div class="table-wrap"><table><thead><tr><th>Ad</th><th>E-posta</th><th>Rol</th><th>Tedarikçi</th><th>Son giriş</th><th>Durum</th><th></th></tr></thead><tbody>
-  ${users.map((u) => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${esc(ROLE_TR[u.role] || u.role)}</td><td>${esc(u.supplier_name || "—")}</td>
+  ${users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.email.endsWith("@test.local") ? ` <span class="badge b-warn">test</span>` : ""}</td><td>${esc(u.email)}</td><td>${esc(ROLE_TR[u.role] || u.role)}</td><td>${esc(u.supplier_name || "—")}</td>
     <td class="small">${fmtDT(u.last_login_at)}</td><td>${u.active ? `<span class="badge b-ok">aktif</span>` : `<span class="badge">pasif</span>`}</td>
     <td><button class="sm" data-u="${u.id}">Düzenle</button></td></tr>`).join("")}</tbody></table></div></div>
   <div class="card"><div class="page-head" style="margin-bottom:8px"><div><h2>Tedarikçi seviyeleri (tier)</h2><div class="small muted">Seviye, denetim sıklığını belirler; tedarikçi formundan atanır.</div></div>
@@ -1551,6 +1580,7 @@ async function viewUsers() {
     if (td) td.onclick = async () => { try { await api(`/api/supplier-tiers/${t.id}`, { method: "DELETE" }); closeModal(); router(); } catch (err) { toast(err.message); } };
   });
   document.getElementById("nu").onclick = () => userForm();
+  document.getElementById("tacc").onclick = testAccountsModal;
   document.getElementById("nt").onclick = () => tierForm();
   $app.querySelectorAll("[data-u]").forEach((b) => (b.onclick = () => userForm(users.find((u) => u.id == b.dataset.u))));
   $app.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => tierForm(tiers.find((t) => t.id == b.dataset.t))));
