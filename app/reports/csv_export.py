@@ -14,9 +14,14 @@ def _cell(v):
         return "evet" if v else "hayır"
     if isinstance(v, float):
         return f"{v:g}".replace(".", ",")
-    s = "" if v is None else str(v)
-    # CSV/formül enjeksiyonuna karşı (=, +, -, @ ile başlayan hücreler)
-    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+    return csv_safe("" if v is None else str(v))
+
+
+def csv_safe(s):
+    """Saf: CSV/formül enjeksiyonuna karşı (=, +, -, @, sekme ile başlayan; baştaki boşluklar dahil) hücreyi metne çevirir."""
+    if not isinstance(s, str):
+        return s
+    return "'" + s if s.lstrip(" ")[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
 def to_csv(report: dict) -> bytes:

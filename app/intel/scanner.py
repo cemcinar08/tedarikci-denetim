@@ -475,9 +475,16 @@ async def scan_domain(domain: str) -> dict:
                 pass
         ips = [x for x in info["a"] + mx_ips if re.match(r"^\d+\.\d+\.\d+\.\d+$", x)]
 
+        from ..netguard import ip_forbidden
+        internal = [x for x in info["a"] if ip_forbidden(x, allow_private=False)]
+
+        async def _skip():
+            return [Check("web.internal", "Web", "Web sunucusu adresi", "info",
+                          f"{web_host} iç/yerel bir adrese ({', '.join(internal)}) çıkıyor; güvenlik nedeniyle bağlantı kurulmadı.", weight=0)]
+
         groups = await asyncio.gather(
-            check_tls(web_host),
-            check_http(web_host, client),
+            check_tls(web_host) if not internal else _skip(),
+            check_http(web_host, client) if not internal else asyncio.sleep(0, []),
             check_ct_subdomains(domain, client),
             check_internetdb(ips, set(mx_ips), client),
             check_rdap(domain, client),

@@ -17,7 +17,7 @@
 - `app/lifecycle.py` — kabul/doğal risk, çıkarma, sözleşmeler
 - `app/risk.py` — olgunluk ağırlıkları, finansal/ESG puanları, yaptırım taraması; `app/importer.py` — CSV/XLSX içe aktarma
 - `app/reports/` — bağımsız rapor servisi (PDF/CSV, CLI: `python -m app.reports <id>`)
-- `app/intel/scanner.py` — pasif dış istihbarat
+- `app/intel/scanner.py` — pasif dış istihbarat; `app/netguard.py` — giden isteklerde SSRF koruması
 - `static/` — SPA (`app.js`), tedarikçi yanıt sayfası (`yanit.html`)
 - `tests/` — pytest; `data/` — çalışma verisi (git dışı)
 

@@ -300,10 +300,12 @@ async def send_webhook(url: str, secret: str | None, payload: dict) -> int:
                "X-TD-Event": payload["event"], "X-TD-Delivery": payload["delivery_id"], "X-TD-Timestamp": ts}
     if secret:
         headers["X-TD-Signature"] = sign(secret, ts, body)
+    from .netguard import assert_safe_url
+    await assert_safe_url(url)          # SSRF koruması
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as c:
         r = await c.post(url, content=body, headers=headers)
     if r.status_code >= 300:
-        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+        raise RuntimeError(f"HTTP {r.status_code}")   # yanıt gövdesi saklanmaz (iç servis içeriği sızmasın)
     return r.status_code
 
 

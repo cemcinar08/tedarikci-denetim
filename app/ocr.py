@@ -29,6 +29,7 @@ MAX_PAGES = 30
 DPI = 300
 MIN_PAGE_TEXT = 25          # bundan az metni olan PDF sayfası taranmış kabul edilir
 TIMEOUT = 120               # sayfa başına saniye
+MAX_PIXELS = 40_000_000      # görüntü/sayfa başına üst sınır (bellek tüketme saldırısına karşı)
 MAC_PATHS = ["/opt/homebrew/bin/tesseract", "/usr/local/bin/tesseract", r"C:\Program Files\Tesseract-OCR\tesseract.exe"]
 
 
@@ -74,6 +75,13 @@ def extract_text(path: Path, ext: str) -> dict:
         if not st["available"]:
             raise HTTPException(503, "Görüntü okumak için sunucuda Tesseract OCR kurulu olmalı (Ayarlar → Belge okuma).")
         from PIL import Image
+        try:
+            with Image.open(path) as im:
+                w, h = im.size
+        except (OSError, Image.DecompressionBombError):
+            raise HTTPException(422, "Görüntü açılamadı veya çok büyük.")
+        if w * h > MAX_PIXELS:
+            raise HTTPException(413, f"Görüntü çok büyük ({w}×{h}); en fazla {MAX_PIXELS // 1_000_000} megapiksel okunur.")
         with tempfile.TemporaryDirectory() as td:
             src = path
             if ext in {".gif", ".webp"}:              # Tesseract bu türleri her kurulumda okumaz
@@ -98,7 +106,7 @@ def extract_text(path: Path, ext: str) -> dict:
             if len(t.strip()) < MIN_PAGE_TEXT:
                 if st["available"]:
                     img = Path(td) / f"p{i}.png"
-                    page.render(scale=DPI / 72).to_pil().save(img)
+                    page.render(scale=render_scale(*page.get_size())).to_pil().save(img)
                     t = ocr_image(img, _langs(st))
                     ocr_pages += 1
                 elif i == 0 or not warnings or "Tesseract" not in warnings[-1]:
@@ -108,6 +116,13 @@ def extract_text(path: Path, ext: str) -> dict:
     method = "ocr" if ocr_pages == min(n, MAX_PAGES) and ocr_pages else ("karma" if ocr_pages else "pdf-metin")
     return {"text": clean_text("\n\n".join(parts)), "method": method, "pages": min(n, MAX_PAGES), "ocr_pages": ocr_pages,
             "warnings": warnings}
+
+
+def render_scale(w_pt: float, h_pt: float) -> float:
+    """Saf: sayfa 300 DPI'da çizilir; çok büyük sayfalarda piksel sayısı MAX_PIXELS'i aşmayacak şekilde küçültülür."""
+    s = DPI / 72
+    area = max(w_pt * h_pt, 1.0)
+    return min(s, (MAX_PIXELS / area) ** 0.5)
 
 
 # ------------------------------------------------------------------ saf: metin ve alan çıkarımı

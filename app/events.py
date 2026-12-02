@@ -153,6 +153,8 @@ async def _send(delivery_id: int) -> dict:
 
 async def post(url: str, body: bytes, headers: dict) -> int:
     """Testlerde değiştirilebilir HTTP gönderimi."""
+    from .netguard import assert_safe_url
+    await assert_safe_url(url)          # SSRF: sunucunun kendisine / meta veri servisine gönderme
     async with httpx.AsyncClient(timeout=10, follow_redirects=False) as c:
         r = await c.post(url, content=body, headers=headers)
     return r.status_code

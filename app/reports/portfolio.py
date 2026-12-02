@@ -10,6 +10,7 @@ from fpdf import FPDF
 from fpdf.fonts import FontFace
 
 from ..db import get_db, rows
+from .csv_export import csv_safe as _csv_safe
 
 FONTS = Path(__file__).parent / "fonts"
 RISK_COLOR = {"yüksek": (185, 28, 28), "orta": (180, 83, 9), "düşük": (21, 128, 61), "bilinmiyor": (148, 163, 184)}
@@ -277,7 +278,7 @@ def dora_register_csv() -> bytes:
     for r in data:
         intake = json.loads(r["intake"]) if r["intake"] else {}
         la = (r["last_audit"] or "|").split("|")
-        cell = lambda v: ("'" + str(v)) if str(v)[:1] in "=+-@" else ("" if v is None else v)  # noqa: E731
+        cell = lambda v: "" if v is None else _csv_safe(v)  # noqa: E731
         wr.writerow([cell(x) for x in (
             r["name"], r["lei"], r["tax_no"], r["country"], r["category"], "Evet" if r["level"] == 1 or r["criticality"] == "yüksek" else "Hayır",
             r["tier"], r["title"], r["contract_no"], r["start_date"], r["end_date"], r["notice_days"], "Evet" if r["auto_renew"] else ("Hayır" if r["title"] else ""),

@@ -196,6 +196,8 @@ def _for_viewer(s: dict) -> dict:
     if is_supplier_user():
         for k in INTERNAL_SUPPLIER_FIELDS:
             s.pop(k, None)
+    elif not auth.has_perm(auth.current_user(), "supplier:write"):
+        s.pop("webhook_secret", None)          # izleyici rolü imza sırrını görmez
     return s
 
 
@@ -786,5 +788,37 @@ class NoCacheStatic:
         await self.app(scope, receive, _send)
 
 
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+       "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+
+
+class SecurityHeaders:
+    """Tüm yanıtlara tarayıcı güvenlik başlıkları (XSS, clickjacking, MIME koklama, yönlendiren sızıntısı)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        https = scope.get("scheme") == "https" or any(k == b"x-forwarded-proto" and v == b"https" for k, v in scope.get("headers", []))
+
+        async def _send(msg):
+            if msg["type"] == "http.response.start":
+                have = {k.lower() for k, _ in msg.get("headers", [])}
+                add = [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
+                       (b"referrer-policy", b"same-origin"), (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+                       (b"content-security-policy", CSP.encode()), (b"cross-origin-opener-policy", b"same-origin")]
+                if https:
+                    add.append((b"strict-transport-security", b"max-age=31536000"))
+                if scope["path"].startswith("/api/"):
+                    add.append((b"cache-control", b"no-store"))      # kişisel veriler tarayıcı önbelleğine yazılmasın
+                msg["headers"] = list(msg.get("headers", [])) + [(k, v) for k, v in add if k not in have]
+            await send(msg)
+        await self.app(scope, receive, _send)
+
+
 app.add_middleware(NoCacheStatic)
+app.add_middleware(SecurityHeaders)
 app.add_middleware(GZipMiddleware, minimum_size=2048)   # büyük JSON listeleri sıkıştırılır

@@ -239,6 +239,32 @@ def log(action: str, entity: str | None = None, entity_id=None, detail: dict | N
 
 
 # ------------------------------------------------------------------ middleware
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def origin_allowed(origin: Optional[str], hosts: set[str]) -> bool:
+    """Saf: değişiklik yapan istek başka bir siteden mi geliyor? (CSRF) Origin yoksa (sunucudan sunucuya) izin verilir."""
+    if not origin:
+        return True
+    if origin == "null":
+        return False
+    from urllib.parse import urlparse
+    return (urlparse(origin).netloc or "").lower() in {h.lower() for h in hosts if h}
+
+
+def _allowed_hosts(request: Request) -> set[str]:
+    hosts = {request.headers.get("host", ""), request.headers.get("x-forwarded-host", "")}
+    try:
+        with get_db() as db:
+            r = db.execute("SELECT value FROM settings WHERE key='public_base_url'").fetchone()
+        if r and r[0]:
+            from urllib.parse import urlparse
+            hosts.add(urlparse(r[0]).netloc)
+    except Exception:
+        pass
+    return hosts
+
+
 class AuthMiddleware:
     """Saf ASGI middleware: kimlik doğrular, yetkiyi kontrol eder, kullanıcıyı contextvar'a koyar,
     değişiklik yapan API isteklerini audit_logs'a yazar."""
@@ -251,6 +277,8 @@ class AuthMiddleware:
             return await self.app(scope, receive, send)
         request = Request(scope)
         path, method = scope["path"], scope["method"]
+        if method not in SAFE_METHODS and not origin_allowed(request.headers.get("origin"), _allowed_hosts(request)):
+            return await JSONResponse({"detail": "Başka bir siteden gelen istek reddedildi."}, status_code=403)(scope, receive, send)
         if PUBLIC.match(path):
             return await self.app(scope, receive, send)
         user = user_from_token(_token(request))
@@ -310,17 +338,37 @@ def role_id(db, name: str) -> int:
 
 # ------------------------------------------------------------------ API: oturum
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
 
 
 class SetupIn(BaseModel):
     name: str = Field(min_length=1)
     email: str
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=256)
 
 
-_FAILS: dict[str, list[float]] = {}
+_FAILS: dict[str, list[float]] = {}      # e-posta → hatalı deneme zamanları
+_IP_FAILS: dict[str, list[float]] = {}   # IP → hatalı deneme zamanları (parola püskürtme)
+FAIL_WINDOW, MAX_EMAIL_FAILS, MAX_IP_FAILS = 900, 5, 30
+_DUMMY_HASH = "scrypt$16384$8$1$" + "00" * 16 + "$" + "00" * 32
+
+
+def throttled(fails: dict, key: str, limit: int, now: float) -> bool:
+    """Saf: pencere içindeki hatalı deneme sayısı sınırı aştı mı? (eski kayıtları da temizler)"""
+    recent = [t for t in fails.get(key, []) if now - t < FAIL_WINDOW]
+    if recent:
+        fails[key] = recent
+    else:
+        fails.pop(key, None)
+    return len(recent) >= limit
+
+
+def _note_fail(fails: dict, key: str, now: float) -> None:
+    if len(fails) > 10_000:                       # bellek şişirme saldırısına karşı
+        for k in [k for k, v in fails.items() if now - v[-1] >= FAIL_WINDOW]:
+            fails.pop(k, None)
+    fails.setdefault(key, []).append(now)
 
 
 def _set_cookie(resp: Response, token: str, request: Request):
@@ -358,14 +406,15 @@ def auth_setup(body: SetupIn, request: Request, response: Response):
 @router.post("/api/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
     email = body.email.strip().lower()
-    now = time.time()
-    fails = [t for t in _FAILS.get(email, []) if now - t < 900]
-    if len(fails) >= 5:
+    now, ip = time.time(), _ip(request) or "?"
+    if throttled(_FAILS, email, MAX_EMAIL_FAILS, now) or throttled(_IP_FAILS, ip, MAX_IP_FAILS, now):
         raise HTTPException(429, "Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.")
     with get_db() as db:
         u = row(db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone())
-    if not u or not u["active"] or not verify_password(body.password, u["password_hash"]):
-        _FAILS[email] = fails + [now]
+    ok = verify_password(body.password, u["password_hash"] if u else _DUMMY_HASH)   # kullanıcı yoksa da aynı süre
+    if not u or not u["active"] or not ok:
+        _note_fail(_FAILS, email, now)
+        _note_fail(_IP_FAILS, ip, now)
         log("auth.login_failed", "user", None, {"email": email}, user={"id": None, "email": email}, ip=_ip(request))
         raise HTTPException(401, "E-posta veya parola hatalı.")
     _FAILS.pop(email, None)
@@ -400,17 +449,19 @@ def me():
 
 class PasswordIn(BaseModel):
     current: str
-    new: str = Field(min_length=8)
+    new: str = Field(min_length=8, max_length=256)
 
 
 @router.put("/api/me/password")
-def change_password(body: PasswordIn):
+def change_password(body: PasswordIn, request: Request):
     u = current_user()
     with get_db() as db:
         h = db.execute("SELECT password_hash FROM users WHERE id=?", (u["id"],)).fetchone()
         if not h or not verify_password(body.current, h[0]):
             raise HTTPException(400, "Mevcut parola hatalı.")
         db.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(body.new), u["id"]))
+        # diğer cihazlardaki oturumlar kapatılır (bu oturum açık kalır)
+        db.execute("DELETE FROM sessions WHERE user_id=? AND token_hash!=?", (u["id"], _token_hash(_token(request) or "")))
         log("user.password_changed", "user", u["id"], db=db)
     return {"ok": True}
 
@@ -421,7 +472,7 @@ class UserIn(BaseModel):
     email: str
     role: Literal["admin", "auditor", "supplier", "viewer"]
     supplier_id: Optional[int] = None
-    password: Optional[str] = Field(default=None, min_length=8)
+    password: Optional[str] = Field(default=None, min_length=8, max_length=256)
     active: bool = True
 
 

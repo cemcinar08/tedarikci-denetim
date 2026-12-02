@@ -12,6 +12,8 @@ const isSupplier = () => ME?.role === "supplier";
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (d) => (d ? new Date(d.length <= 10 ? d + "T00:00:00" : d).toLocaleDateString("tr-TR") : "—");
 const fmtDT = (d) => (d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—");
+// CSV hücresi: Excel'de formül çalıştırılmasın (=, +, -, @ ile başlayan değerler metin yapılır)
+const csvCell = (v) => { let s = String(v ?? ""); if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 const num = (v) => (v == null ? "—" : Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 1 }));
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -321,7 +323,7 @@ async function viewDashboard() {
     const head = ["Tedarikçi", "Kategori", "Tier", "Kritiklik", "Risk", "Son karar", "Genel puan", "Denetim puanı", "Siber puan", "Açık CAPA", "Onay bekleyen", "Geciken CAPA", "Gecikmiş bulgu", "En yakın sertifika bitişi", "Son denetim", "Sonraki denetim"];
     const rowsCsv = shown.map((x) => [x.name, x.category, x.tier_name, x.criticality, x.risk, x.audit_decision ? DECISION[x.audit_decision][1] : "", x.overall_score, x.audit_score, x.intel_score,
       x.open_capa, x.pending_capa, x.overdue_capa, x.overdue_findings, x.next_cert_expiry, x.last_audit_date, x.next_audit_date]);
-    const cell = (v) => { let s2 = String(v ?? ""); if (/^[=+\-@]/.test(s2)) s2 = "'" + s2; return `"${s2.replace(/"/g, '""')}"`; };
+    const cell = csvCell;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + [head, ...rowsCsv].map((r) => r.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     a.download = `tedarikci-risk-${todayISO()}.csv`; a.click();
@@ -1252,7 +1254,7 @@ async function viewFindings() {
   };
   document.getElementById("csv").onclick = () => {
     const cols = ["id", "supplier_name", "severity", "title", "source", "status", "owner", "due_date", "action", "description", "supplier_status", "supplier_comment", "supplier_due_date", "notified_at", "created_at", "closed_at"];
-    const csv = [cols.join(";"), ...(draw.rows || []).map((f) => cols.map((c) => `"${String(f[c] ?? "").replace(/"/g, '""')}"`).join(";"))].join("\r\n");
+    const csv = [cols.join(";"), ...(draw.rows || []).map((f) => cols.map((c) => csvCell(f[c])).join(";"))].join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
     a.download = `bulgular-${todayISO()}.csv`; a.click();
