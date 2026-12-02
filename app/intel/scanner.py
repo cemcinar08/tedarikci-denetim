@@ -111,14 +111,14 @@ async def check_dns(domain: str, r: Resolver) -> tuple[list[Check], dict]:
 
     async def fetch_all():
         res = await asyncio.gather(*(r.query(n, t) for n, t in names), return_exceptions=True)
-        return [[] if isinstance(x, Exception) else x for x in res], any(isinstance(x, Exception) for x in res)
+        return [[] if isinstance(x, Exception) else x for x in res]
 
-    (a, aaaa, mx, ns, txt, dmarc, caa, dnskey), had_err = await fetch_all()
+    a, aaaa, mx, ns, txt, dmarc, caa, dnskey = await fetch_all()
     # Var olan her domain'in NS kaydı vardır. Yoksa çözümleyici güvenilmezdir
     # (kurumsal/split DNS, filtreleyen proxy vb.) -> DoH ile tekrar dene.
     if not ns and not r.use_doh:
         r.use_doh = True
-        (a, aaaa, mx, ns, txt, dmarc, caa, dnskey), had_err = await fetch_all()
+        a, aaaa, mx, ns, txt, dmarc, caa, dnskey = await fetch_all()
     if not ns:
         msg = ("DNS yanıtları alınamadı veya güvenilir değil (NS kaydı dönmedi). "
                "Domain mevcut değil ya da ağ DNS sorgularını engelliyor; DNS/e-posta kontrolleri puanlanmadı.")

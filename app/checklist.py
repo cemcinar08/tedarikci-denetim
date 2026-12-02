@@ -69,35 +69,6 @@ CHECKLIST = [
     },
 ]
 
-ANSWER_POINTS = {"uygun": 1.0, "kısmen": 0.5, "uygun değil": 0.0}
-
-
-def compute_score(answers: dict[str, str], sections: list[dict] | None = None) -> dict:
-    """Cevaplardan bölüm puanlarını ve ağırlıklı toplam puanı (0-100) hesaplar.
-
-    sections: [{id, title, weight, questions: [{id, text}]}]. Verilmezse varsayılan CHECKLIST kullanılır.
-    """
-    if sections is None:
-        sections = legacy_sections()
-    out = []
-    total_w = 0.0
-    total = 0.0
-    for sec in sections:
-        qids = [q["id"] for q in sec["questions"]]
-        pts = [ANSWER_POINTS[answers[q]] for q in qids if answers.get(q) in ANSWER_POINTS]
-        w = float(sec.get("weight") or 1)
-        if pts:
-            pct = 100 * sum(pts) / len(pts)
-            total += pct * w
-            total_w += w
-        else:
-            pct = None
-        out.append({"id": sec["id"], "title": sec["title"], "score": pct, "answered": len(pts),
-                    "questions": len(qids), "source": sec.get("source")})
-    overall = round(total / total_w, 1) if total_w else None
-    return {"score": overall, "rating": rating(overall), "sections": out}
-
-
 def legacy_sections() -> list[dict]:
     """Soru seti özelliğinden önce oluşturulan denetimler için (soru id'leri önek almaz)."""
     return [{"id": sec["id"], "title": sec["title"], "weight": sec["weight"], "source": "Genel Tedarikçi Denetimi",

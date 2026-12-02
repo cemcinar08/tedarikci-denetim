@@ -72,8 +72,10 @@ def build_portfolio(today: dt.date | None = None) -> dict:
     with get_db() as db:
         sups = rows(db.execute("SELECT s.*, t.name AS tier_name, t.level AS tier_level FROM suppliers s LEFT JOIN supplier_tiers t "
                                "ON t.id=s.tier_id WHERE s.status NOT IN ('pasif')").fetchall())
+        from .. import risk
+        wts = risk.get_weights(db)
         for s in sups:
-            s["summary"] = _summary(db, s)
+            s["summary"] = _summary(db, s, wts)
         since = (today.replace(day=1) - dt.timedelta(days=370)).isoformat()
         audits = rows(db.execute("SELECT audit_date, completed_at, score FROM audits WHERE status='tamamlandı' AND "
                                  "COALESCE(completed_at, audit_date) >= ?", (since,)).fetchall())

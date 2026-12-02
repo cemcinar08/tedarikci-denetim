@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -200,12 +201,12 @@ def _for_viewer(s: dict) -> dict:
 
 def _latest_scans(db, sid: int) -> list[dict]:
     return rows(db.execute(
-        """SELECT * FROM intel_scans s WHERE supplier_id=? AND id = (
+        """SELECT id, domain, scanned_at, score, grade FROM intel_scans s WHERE supplier_id=? AND id = (
                SELECT MAX(id) FROM intel_scans WHERE supplier_id=s.supplier_id AND domain=s.domain)
            ORDER BY domain""", (sid,)).fetchall())
 
 
-def _summary(db, s: dict) -> dict:
+def _summary(db, s: dict, weights: Optional[dict] = None) -> dict:
     """Tedarikçi için bileşik risk özeti."""
     sid = s["id"]
     last_audit = row(db.execute(
@@ -231,7 +232,7 @@ def _summary(db, s: dict) -> dict:
     audit = last_audit["score"] if last_audit else None
     ratings = risk.latest_ratings(db, sid)
     values = {"audit": audit, "intel": intel, **{k: (ratings[k]["score"] if k in ratings else None) for k in risk.RATING_DOMAINS}}
-    maturity = risk.maturity_score(values, risk.get_weights(db))
+    maturity = risk.maturity_score(values, weights or risk.get_weights(db))
     overall = maturity["score"]
     sanction = risk.sanctions_state(db, sid)
 
@@ -369,12 +370,12 @@ def _build_checklist(db, body: "AuditIn") -> tuple[list[dict], list[str], list[i
 @app.get("/api/suppliers")
 def list_suppliers():
     with get_db() as db:
-        out = []
+        out, wts = [], risk.get_weights(db)
         w, p = scoped("s.id")
         for s in rows(db.execute(
                 "SELECT s.*, t.name AS tier_name, t.level AS tier_level FROM suppliers s "
                 "LEFT JOIN supplier_tiers t ON t.id=s.tier_id WHERE 1=1" + w + " ORDER BY s.name COLLATE NOCASE", p).fetchall()):
-            s["summary"] = _summary(db, s)
+            s["summary"] = _summary(db, s, wts)
             out.append(_for_viewer(s))
         return out
 
@@ -680,18 +681,18 @@ async def quick_scan(domain: str):
 @app.get("/api/dashboard")
 def dashboard():
     with get_db() as db:
-        sups = []
+        sups, wts = [], risk.get_weights(db)
         w, p = scoped("id")
         wf, pf = scoped("f.supplier_id")
         wa, pa = scoped("a.supplier_id")
         for s in rows(db.execute("SELECT s.*, t.name AS tier_name, t.level AS tier_level FROM suppliers s "
                                  "LEFT JOIN supplier_tiers t ON t.id=s.tier_id WHERE s.status!='pasif'" + w.replace("id=", "s.id="), p).fetchall()):
-            s["summary"] = _summary(db, s)
+            s["summary"] = _summary(db, s, wts)
             sups.append(s)
-        risk = {k: 0 for k in ("yüksek", "orta", "düşük", "bilinmiyor")}
+        risk_counts = {k: 0 for k in ("yüksek", "orta", "düşük", "bilinmiyor")}
         grades = {k: 0 for k in "ABCDF"}
         for s in sups:
-            risk[s["summary"]["risk"]] += 1
+            risk_counts[s["summary"]["risk"]] += 1
             if s["summary"]["intel_grade"]:
                 grades[s["summary"]["intel_grade"]] += 1
         sev = {r["severity"]: r["n"] for r in db.execute(
@@ -724,7 +725,7 @@ def dashboard():
                 "closed_last_30": closed_30,
                 "audits_planned": len(upcoming),
             },
-            "risk": risk, "grades": grades, "severity": {k: sev.get(k, 0) for k in SEV_ORDER},
+            "risk": risk_counts, "grades": grades, "severity": {k: sev.get(k, 0) for k in SEV_ORDER},
             "overdue": overdue, "upcoming": upcoming, "stale": stale, "ranking": ranking,
         }
 
@@ -786,3 +787,4 @@ class NoCacheStatic:
 
 
 app.add_middleware(NoCacheStatic)
+app.add_middleware(GZipMiddleware, minimum_size=2048)   # büyük JSON listeleri sıkıştırılır

@@ -528,9 +528,10 @@ MIGRATIONS = {
 
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)      # arka plan görevleriyle çakışmada "database is locked" yerine bekle
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA synchronous = NORMAL")      # WAL ile güvenli ve daha hızlı
     return conn
 
 
@@ -546,6 +547,7 @@ def get_db():
 
 def init_db() -> None:
     with get_db() as db:
+        db.execute("PRAGMA journal_mode = WAL")      # okuma yazmayı beklemez (kalıcı ayar)
         db.executescript(SCHEMA)
         # Eski veritabanları için sütun ekleme (geçiş)
         for table, cols in MIGRATIONS.items():

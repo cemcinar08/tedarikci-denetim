@@ -8,14 +8,8 @@ from app.intel import scanner
 
 
 # ------------------------------------------------------------------ checklist
-def test_checklist_score_weights_and_na():
-    ids = [q["id"] for sec in cl.legacy_sections() for q in sec["questions"]]
-    assert cl.compute_score({})["score"] is None
-    assert cl.compute_score({q: "uygun" for q in ids})["score"] == 100
-    assert cl.compute_score({q: "uygun değil" for q in ids})["score"] == 0
-    # N/A hesaba katılmaz
-    r = cl.compute_score({ids[0]: "uygun", ids[1]: "na"})
-    assert r["score"] == 100
+def test_checklist_rating():
+    assert len([q for sec in cl.legacy_sections() for q in sec["questions"]]) > 10
     assert cl.rating(84.9) == "Şartlı Onaylı" and cl.rating(85) == "Onaylı" and cl.rating(10) == "Onaysız"
 
 
