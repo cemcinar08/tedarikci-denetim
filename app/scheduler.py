@@ -3,6 +3,7 @@
 Görevler (her biri günde en fazla bir kez; "Şimdi çalıştır" ile elle de tetiklenir):
   monitor     — domain'leri olan aktif tedarikçileri yeniden tarar; not düşüşü / yeni ciddi sorun -> alarm
   reassess    — tier denetim sıklığına göre sonraki denetimi otomatik planlar
+  deadlines   — süresi yaklaşan işler için e-posta (varsayılan 15 gün önce; deadlines.py)
   reminders   — geciken CAPA ve öz-değerlendirmeler için tedarikçiye e-posta; sertifika/sözleşme/denetim uyarıları -> alarm
   waivers     — süresi dolan risk kabullerini sonlandırır
 """
@@ -225,6 +226,11 @@ def job_reminders(today: Optional[dt.date] = None) -> dict:
     return {"emails": sent, "alerts": alerts}
 
 
+def job_deadlines() -> dict:
+    from .deadlines import run
+    return run()
+
+
 def job_waivers() -> dict:
     from .exceptions import expire_waivers
     with get_db() as db:
@@ -237,9 +243,9 @@ async def run_all(force: bool = False) -> dict:
     today = dt.date.today().isoformat()
     with get_db() as db:
         conf = get_conf(db)
-        last = {j: _last_run(db, j) for j in ("monitor", "reassess", "reminders", "waivers", "tickets")}
+        last = {j: _last_run(db, j) for j in ("monitor", "reassess", "reminders", "deadlines", "waivers", "tickets")}
     plan = [("waivers", True, job_waivers), ("reassess", conf["reassess_enabled"], job_reassess),
-            ("reminders", conf["reminders_enabled"], job_reminders), ("monitor", conf["monitor_enabled"], None), ("tickets", True, None)]
+            ("reminders", conf["reminders_enabled"], job_reminders), ("deadlines", True, job_deadlines), ("monitor", conf["monitor_enabled"], None), ("tickets", True, None)]
     for name, enabled, fn in plan:
         if not enabled or (not force and last[name] and last[name][:10] == today):
             continue
@@ -333,7 +339,7 @@ class ConfIn(BaseModel):
 def scheduler_status():
     with get_db() as db:
         jobs = {}
-        for j in ("monitor", "reassess", "reminders", "waivers", "tickets"):
+        for j in ("monitor", "reassess", "reminders", "deadlines", "waivers", "tickets"):
             r = db.execute("SELECT value FROM settings WHERE key=?", (f"job_result_{j}",)).fetchone()
             jobs[j] = {"last_run": _last_run(db, j), "result": json.loads(r[0]) if r else None}
         return {"config": get_conf(db), "jobs": jobs, "running": _task is not None}

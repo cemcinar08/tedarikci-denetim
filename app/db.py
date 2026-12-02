@@ -390,6 +390,17 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_unread ON alerts(read_at, id);
 
+CREATE TABLE IF NOT EXISTS deadline_notices (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind         TEXT NOT NULL,            -- audit / self_assessment / capa / finding / certificate / contract / waiver
+    entity_id    INTEGER NOT NULL,
+    due_date     TEXT NOT NULL,
+    audience     TEXT NOT NULL,            -- biz / tedarikçi
+    lead_days    INTEGER NOT NULL,         -- kaç gün kala gönderildi (eşik)
+    sent_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (kind, entity_id, due_date, audience, lead_days)
+);
+
 CREATE TABLE IF NOT EXISTS reminders_sent (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     supplier_id  INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,

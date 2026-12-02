@@ -797,6 +797,7 @@ async function viewSettings() {
     <div class="actions" style="margin-top:12px;align-items:center"><span>Durum: ${st.smtp_ready ? `<span class="badge b-ok">hazır</span>` : `<span class="badge b-warn">yapılandırılmadı</span>`}</span>
       <input id="testTo" placeholder="Test alıcısı (e-posta)" style="width:260px"><button type="button" id="test">Test e-postası gönder</button></div></div>
   <div class="actions" style="justify-content:flex-end"><button class="primary">Kaydet</button></div></form>
+  <div class="card" style="margin-top:16px" id="dlcard"></div>
   <div class="card" style="margin-top:16px" id="schcard"></div>
   <div class="card" style="margin-top:16px" id="ocrcard"></div>
   <div class="card" style="margin-top:16px" id="tkcard"></div>
@@ -816,6 +817,7 @@ async function viewSettings() {
   webhookAdmin(document.getElementById("whcard"));
   weightsAdmin(document.getElementById("wcard"));
   schedulerAdmin(document.getElementById("schcard"));
+  deadlineAdmin(document.getElementById("dlcard"), st.smtp_ready);
   ticketingAdmin(document.getElementById("tkcard"));
   ssoAdmin(document.getElementById("ssocard"));
   aiAdmin(document.getElementById("aicard"));
@@ -2200,10 +2202,54 @@ async function viewAlerts() {
   $app.querySelectorAll("[data-rd2]").forEach((b) => (b.onclick = () => api(`/api/alerts/${b.dataset.rd2}/read`, { method: "POST" }).then(() => { refreshBell(); router(); })));
 }
 
+async function deadlineAdmin(root, smtpReady) {
+  const c = await api("/api/deadline-notices/config");
+  const TO = [["biz", "Biz (kurum)"], ["tedarikçi", "Tedarikçi"], ["ikisi", "Biz + tedarikçi"]];
+  root.innerHTML = `<div class="page-head" style="margin-bottom:8px"><div><h2 style="margin:0">Süre hatırlatmaları (e-posta)</h2>
+    <div class="small muted">Süresi yaklaşan işler için önceden e-posta gönderilir. Her alıcıya günde tek toplu e-posta gider; aynı hatırlatma bir kez gönderilir (termin değişirse yeniden).
+      Tedarikçiye giden e-posta, tedarikçinin "Bildirim ayarları"ndaki adreslere gider. Demo tedarikçiler hariçtir.</div></div>
+    ${smtpReady ? `<span class="badge b-ok">e-posta hazır</span>` : `<span class="badge b-warn">önce SMTP ayarlayın</span>`}</div>
+  <form id="dlf">
+    <label class="te-small"><input type="checkbox" name="enabled" ${c.enabled ? "checked" : ""}> Hatırlatmalar açık</label>
+    <div class="row" style="margin-top:8px"><div style="grid-column:span 2"><label>Kurum alıcıları ("Biz") — virgülle ayırın</label>
+      <input name="internal_emails" value="${esc(c.internal_emails)}" placeholder="ör. denetim@sirketiniz.com, satinalma@sirketiniz.com">
+      <div class="small muted">Boş bırakırsanız aktif Yönetici kullanıcılara gider${c.internal_resolved.length ? ` (şu an: ${c.internal_resolved.map(esc).join(", ")})` : ""}.</div></div>
+      <div><label>&nbsp;</label><label class="te-small"><input type="checkbox" name="include_owners" ${c.include_owners ? "checked" : ""}> Tedarikçinin departman sahiplerine de gönder</label></div></div>
+    <table class="dense" style="margin-top:8px"><thead><tr><th>Açık</th><th>Tür</th><th>Kaç gün önce</th><th>Kime</th></tr></thead><tbody>
+    ${Object.entries(c.labels).map(([k, l]) => { const t = c.types[k]; return `<tr data-k="${k}"><td><input type="checkbox" class="den" ${t.enabled ? "checked" : ""} style="width:auto"></td><td>${esc(l)}</td>
+      <td><input class="ddays" value="${esc(t.days.join(", "))}" style="width:130px" title="Birden fazla hatırlatma için virgülle yazın, ör. 30, 15, 3"></td>
+      <td><select class="dto" style="width:auto" ${c.supplier_allowed[k] ? "" : "disabled title='İç bilgi; yalnızca kuruma gider'"}>${TO.map(([v, lb]) => `<option value="${v}" ${t.to === v ? "selected" : ""}>${lb}</option>`).join("")}</select></td></tr>`; }).join("")}
+    </tbody></table>
+    <div class="small muted" style="margin-top:4px">Varsayılan: 15 gün önce. Birden fazla hatırlatma için virgülle yazın (ör. <code>30, 15, 3</code>); 0 = son gün.</div>
+    <div class="actions" style="justify-content:flex-end;margin-top:10px"><button type="button" id="dlprev">Bugün kime ne gider?</button><button type="button" id="dlrun">Şimdi gönder</button><button class="primary">Kaydet</button></div>
+  </form><div id="dlout"></div>`;
+  const f = root.querySelector("#dlf");
+  const body = () => ({ enabled: f.enabled.checked, internal_emails: f.internal_emails.value, include_owners: f.include_owners.checked,
+    types: Object.fromEntries([...f.querySelectorAll("tr[data-k]")].map((tr) => [tr.dataset.k, { enabled: tr.querySelector(".den").checked, days: tr.querySelector(".ddays").value, to: tr.querySelector(".dto").value }])) });
+  f.onsubmit = async (e) => { e.preventDefault(); try { await api("/api/deadline-notices/config", { method: "PUT", body: body() }); toast("Hatırlatma ayarları kaydedildi"); deadlineAdmin(root, smtpReady); } catch (err) { toast(err.message, 6000); } };
+  const out = root.querySelector("#dlout");
+  root.querySelector("#dlprev").onclick = async () => {
+    try {
+      await api("/api/deadline-notices/config", { method: "PUT", body: body() });
+      const r = await api("/api/deadline-notices/preview");
+      out.innerHTML = r.plan.length ? `<h3>Bugün gönderilecek (${r.plan.length} e-posta)</h3><table class="dense small"><thead><tr><th>Alıcı</th><th>Kime</th><th>Kayıtlar</th></tr></thead><tbody>
+        ${r.plan.map((g) => `<tr><td>${esc(g.to)}</td><td>${g.audience === "biz" ? "Kurum" : "Tedarikçi"}</td><td>${g.items.map((i) => `<div>${fmtDate(i.due)} · <b>${esc(i.label)}</b> · ${esc(i.supplier)}: ${esc(i.title.slice(0, 80))} <span class="muted">(${i.days_left} gün)</span></div>`).join("")}</td></tr>`).join("")}</tbody></table>
+        ${r.smtp_ready ? "" : `<div class="small" style="color:var(--warn)">E-posta (SMTP) ayarlanmadığı için gönderilemez.</div>`}` : `<div class="empty small">Bugün gönderilecek hatırlatma yok.</div>`;
+    } catch (err) { toast(err.message, 6000); }
+  };
+  root.querySelector("#dlrun").onclick = async (e) => {
+    e.target.disabled = true;
+    try { await api("/api/deadline-notices/config", { method: "PUT", body: body() }); const r = await api("/api/deadline-notices/run", { method: "POST" });
+      toast(r.skipped ? r.skipped : `${r.emails} e-posta gönderildi (${r.items} kayıt)${r.failed ? ". Hatalı: " + r.failed.join(", ") : ""}`, 7000); out.innerHTML = ""; }
+    catch (err) { toast(err.message, 6000); }
+    e.target.disabled = false;
+  };
+}
+
 async function schedulerAdmin(root) {
   const st = await api("/api/scheduler");
   const c = st.config;
-  const JOB = { monitor: "Sürekli izleme (domain taraması)", reassess: "Otomatik yeniden değerlendirme", reminders: "Hatırlatmalar ve uyarılar", waivers: "Risk kabulü süreleri" };
+  const JOB = { monitor: "Sürekli izleme (domain taraması)", reassess: "Otomatik yeniden değerlendirme", reminders: "Gecikme hatırlatmaları ve uyarılar", deadlines: "Süre hatırlatmaları (e-posta)", waivers: "Risk kabulü süreleri" };
   root.innerHTML = `<div class="page-head" style="margin-bottom:8px"><div><h2 style="margin:0">Otomasyon (zamanlayıcı)</h2>
     <div class="small muted">Uygulama açıkken saatte bir kontrol edilir; her görev günde bir kez çalışır. Uygulama kapalıyken çalışmaz — sunucuda sürekli açık tutarsanız tam otomatik olur.</div></div>
     <button id="srun">Şimdi çalıştır</button></div>
@@ -2212,7 +2258,7 @@ async function schedulerAdmin(root) {
     <div><label class="te-small"><input type="checkbox" name="reassess_enabled" ${c.reassess_enabled ? "checked" : ""}> Otomatik yeniden değerlendirme</label><label style="margin-top:6px">Kaç gün önceden planlansın</label><input type="number" min="0" name="reassess_lead_days" value="${c.reassess_lead_days}"></div>
     <div><label class="te-small"><input type="checkbox" name="reminders_enabled" ${c.reminders_enabled ? "checked" : ""}> Tedarikçiye hatırlatma e-postası</label><label style="margin-top:6px">En sık (gün)</label><input type="number" min="1" name="reminder_every_days" value="${c.reminder_every_days}"></div>
   </div><div class="actions" style="justify-content:flex-end"><button class="primary">Kaydet</button></div></form>
-  <table class="dense small" style="margin-top:8px"><tbody>${Object.entries(st.jobs).map(([k, j]) => `<tr><td>${JOB[k]}</td><td>${j.last_run ? fmtDT(j.last_run) : `<span class="muted">henüz çalışmadı</span>`}</td>
+  <table class="dense small" style="margin-top:8px"><tbody>${Object.entries(st.jobs).map(([k, j]) => `<tr><td>${JOB[k] || k}</td><td>${j.last_run ? fmtDT(j.last_run) : `<span class="muted">henüz çalışmadı</span>`}</td>
     <td class="muted">${j.result ? esc(Object.entries(j.result).map(([a, b]) => `${a}: ${b}`).join(", ")) : ""}</td></tr>`).join("")}</tbody></table>`;
   const f = root.querySelector("#scf");
   f.onsubmit = async (e) => {
