@@ -157,7 +157,7 @@ async function boot() {
   um.classList.remove("hidden");
   const admin = [["kullanicilar", "user:manage", "users", "Kullanıcılar"], ["kayitlar", "auditlog:read", "history", "İşlem Kayıtları"],
     ["ayarlar", "settings:manage", "gear", "Ayarlar"]].filter((x) => can(x[1]));
-  const bellHtml = can("alerts:read") ? `<div class="bellwrap" id="bellwrap"><a class="btn icon-btn bell" href="#/bildirimler" id="bell" aria-label="Bildirimler" aria-haspopup="true">${icon("bell")}<span id="bellc"></span></a>
+  const bellHtml = can("alerts:read") ? `<div class="bellwrap" id="bellwrap"><a class="icon-btn bell" href="#/bildirimler" id="bell" aria-label="Bildirimler" aria-haspopup="true">${icon("bell")}<span id="bellc"></span></a>
       <div class="bellpop hidden" id="bellpop" role="dialog" aria-label="Son bildirimler"></div></div>` : "";
   const who = `<div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
     <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>`;
@@ -171,7 +171,14 @@ async function boot() {
   const ab = document.getElementById("acctBtn"), am = document.getElementById("acctMenu");
   if (ab) {
     const close = () => { am.classList.add("hidden"); ab.setAttribute("aria-expanded", "false"); };
-    ab.onclick = (e) => { e.stopPropagation(); const o = am.classList.toggle("hidden"); ab.setAttribute("aria-expanded", String(!o)); };
+    const open = () => { am.classList.remove("hidden"); ab.setAttribute("aria-expanded", "true"); };
+    let hoverAt = 0;  // fareyle açıldıktan hemen sonraki tıklama menüyü kapatmasın
+    ab.onclick = (e) => { e.stopPropagation(); if (am.classList.contains("hidden")) open(); else if (Date.now() - hoverAt > 800) close(); };
+    // fareyle üzerine gelince açılır, ayrılınca kısa gecikmeyle kapanır
+    const acct = document.getElementById("acct");
+    let tClose;
+    acct.addEventListener("pointerenter", (e) => { if (e.pointerType !== "mouse") return; clearTimeout(tClose); if (am.classList.contains("hidden")) { hoverAt = Date.now(); open(); } });
+    acct.addEventListener("pointerleave", (e) => { if (e.pointerType !== "mouse") return; tClose = setTimeout(close, 250); });
     am.onclick = close;
     document.addEventListener("click", (e) => { if (!e.target.closest("#acct")) close(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });

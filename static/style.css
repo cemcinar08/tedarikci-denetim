@@ -67,7 +67,8 @@ code { background: var(--subtle); padding: 1px 4px; border-radius: 2px; }
 #nav a.active { background: var(--side-2); color: #fff; border-left-color: var(--side-accent); }
 #nav a.active .ic { opacity: 1; color: var(--side-accent); }
 .bell { position: relative; }
-.bell.on { background: var(--accent-bg); color: var(--accent); }
+.bell, .bell:hover { background: transparent; border-color: transparent; }
+.bell:hover, .bell.on { color: var(--accent); }
 .nav-count { position: absolute; top: -3px; right: -5px; background: #d92d20; color: #fff; font-size: 10px; font-weight: 600; min-width: 17px; height: 17px;
   border-radius: 9px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--background); line-height: 1; }
 .sidebar-foot { padding: 12px 18px; font-size: 11px; color: var(--side-muted); border-top: 1px solid rgba(255, 255, 255, .07); }
@@ -83,6 +84,7 @@ code { background: var(--subtle); padding: 1px 4px; border-radius: 2px; }
 .acct-btn { display: flex; align-items: center; gap: 10px; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 3px 6px; height: auto; color: var(--foreground); cursor: pointer; font: inherit; }
 .acct-btn:hover, .acct-btn[aria-expanded="true"] { background: var(--subtle); }
 .caret { font-size: 10px; color: var(--muted); }
+.acct-menu::before { content: ""; position: absolute; top: -8px; left: 0; right: 0; height: 8px; }
 .acct-menu { position: absolute; top: calc(100% + 6px); right: 0; min-width: 220px; background: var(--background); border: 1px solid var(--border); border-radius: 4px;
   box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px; z-index: 60; }
 .acct-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; padding: 6px 10px 4px; }
