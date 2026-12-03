@@ -163,7 +163,7 @@ async function boot() {
   um.innerHTML = `${themeButton()}
     <div class="acct" id="acct"><button class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false">${who}<span class="caret" aria-hidden="true">▾</span></button>
       <div class="acct-menu hidden" id="acctMenu" role="menu">
-      <div class="acct-head">Hesabım</div><a href="#/hesabim" data-route="hesabim" role="menuitem">${icon("user")}Hesap bilgilerim</a><a href="#" id="pw" role="menuitem">${icon("key")}Parola değiştir</a>
+      <div class="acct-head">Hesabım</div><a href="#/hesabim" data-route="hesabim" role="menuitem">${icon("user")}Hesap bilgilerim</a>
       ${admin.length ? `<div class="acct-sep"></div><div class="acct-head">Yönetim</div>${admin.map(([r, , ic, t]) => `<a href="#/${r}" data-route="${r}" role="menuitem">${icon(ic)}${t}</a>`).join("")}` : ""}</div></div>
     ${bellHtml}
     <button class="icon-btn" id="logout" title="Çıkış" aria-label="Çıkış">${icon("logout")}</button>`;
@@ -180,7 +180,6 @@ async function boot() {
   bindTheme(um);
   if (can("alerts:read")) { refreshBell(); setInterval(refreshBell, 300000); }
   document.getElementById("logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); location.hash = "#/"; location.reload(); };
-  document.getElementById("pw").onclick = (e) => { e.preventDefault(); passwordForm(); };
   applyPerms();
   // içi boş kalan menü başlıklarını gizle
   let grp = null, any = false;
@@ -276,17 +275,6 @@ async function viewAccount() {
     e.preventDefault();
     try { await api("/api/me/password", { method: "PUT", body: formData(e.target) }); e.target.reset(); toast("Parola değiştirildi"); } catch (err) { toast(err.message); }
   };
-}
-
-function passwordForm() {
-  modal(`<h2>Parola değiştir</h2><form id="f"><label>Mevcut parola</label><input type="password" name="current" required>
-    <label style="margin-top:8px">Yeni parola (en az 8 karakter)</label><input type="password" name="new" minlength="8" required>
-    <div class="actions" style="justify-content:flex-end;margin-top:12px"><button type="button" onclick="closeModal()">Vazgeç</button><button class="primary">Kaydet</button></div></form>`, (box) => {
-    box.querySelector("#f").onsubmit = async (e) => {
-      e.preventDefault();
-      try { await api("/api/me/password", { method: "PUT", body: formData(e.target) }); closeModal(); toast("Parola değiştirildi"); } catch (err) { toast(err.message); }
-    };
-  });
 }
 
 boot();
