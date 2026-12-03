@@ -110,7 +110,8 @@ async function router() {
   const map = { capa: "capa", tedarikci: isSupplier() ? "" : "tedarikciler", denetim: "denetimler", tarama: "istihbarat", rapor: "tedarikciler", "soru-seti": "soru-setleri" };
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (map[top] ?? top)));
   document.body.classList.remove("nav-open");
-  const act = document.querySelector("#nav a.active");
+  document.querySelectorAll("#acctMenu a").forEach((a) => a.classList.toggle("active", a.dataset.route === top));
+  const act = document.querySelector("#nav a.active") || document.querySelector("#acctMenu a.active");
   document.getElementById("crumb").textContent = act ? act.textContent.trim() : top === "alarmlar" ? "Alarmlar" : "";
   const bell = document.getElementById("bell");
   if (bell) bell.classList.toggle("on", top === "alarmlar");
@@ -153,10 +154,25 @@ async function boot() {
   document.getElementById("nav").classList.remove("hidden");
   const um = document.getElementById("usermenu");
   um.classList.remove("hidden");
-  um.innerHTML = `${can("alerts:read") ? `<a class="btn icon-btn bell" href="#/alarmlar" id="bell" title="Alarmlar" aria-label="Alarmlar">${icon("bell")}<span id="bellc"></span></a>` : ""}${themeButton()}<button class="icon-btn" id="pw" title="Parola değiştir" aria-label="Parola değiştir">${icon("key")}</button>
-    <div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
-    <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>
+  const admin = [["kullanicilar", "user:manage", "users", "Kullanıcılar"], ["kayitlar", "auditlog:read", "history", "İşlem Kayıtları"],
+    ["ayarlar", "settings:manage", "gear", "Ayarlar"]].filter((x) => can(x[1]));
+  const bellHtml = can("alerts:read") ? `<a class="btn icon-btn bell" href="#/alarmlar" id="bell" title="Alarmlar" aria-label="Alarmlar">${icon("bell")}<span id="bellc"></span></a>` : "";
+  const who = `<div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
+    <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>`;
+  um.innerHTML = `${themeButton()}<button class="icon-btn" id="pw" title="Parola değiştir" aria-label="Parola değiştir">${icon("key")}</button>
+    ${admin.length ? `<div class="acct" id="acct"><button class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false">${who}<span class="caret" aria-hidden="true">▾</span></button>
+      <div class="acct-menu hidden" id="acctMenu" role="menu"><div class="acct-head">Yönetim</div>
+      ${admin.map(([r, , ic, t]) => `<a href="#/${r}" data-route="${r}" role="menuitem">${icon(ic)}${t}</a>`).join("")}</div></div>` : `<div class="acct">${who}</div>`}
+    ${bellHtml}
     <button class="icon-btn" id="logout" title="Çıkış" aria-label="Çıkış">${icon("logout")}</button>`;
+  const ab = document.getElementById("acctBtn"), am = document.getElementById("acctMenu");
+  if (ab) {
+    const close = () => { am.classList.add("hidden"); ab.setAttribute("aria-expanded", "false"); };
+    ab.onclick = (e) => { e.stopPropagation(); const o = am.classList.toggle("hidden"); ab.setAttribute("aria-expanded", String(!o)); };
+    am.onclick = close;
+    document.addEventListener("click", (e) => { if (!e.target.closest("#acct")) close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  }
   document.getElementById("menuBtn").onclick = (e) => { e.stopPropagation(); document.body.classList.toggle("nav-open"); };
   document.querySelector(".shell").addEventListener("click", () => document.body.classList.remove("nav-open"));
   bindTheme(um);
