@@ -150,7 +150,7 @@ def _mail(sup: Optional[dict], subject: str, text: str) -> None:
             s = notify.get_settings(db)
         if notify.smtp_ready(s):
             import html as _h
-            notify.send_email(s, notify.parse_emails(sup["notify_emails"]), f"[{s['org_name'] or 'Tedarikçi Denetim'}] {subject}",
+            notify.send_email(s, notify.parse_emails(sup["notify_emails"]), f"[{s['org_name'] or 'AHI TPRM'}] {subject}",
                               text, f"<p style='white-space:pre-wrap'>{_h.escape(text)}</p>")
     except Exception:
         pass

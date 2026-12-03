@@ -307,7 +307,7 @@ def _mail_supplier(sup: dict, c: dict, text: str, author: str) -> None:
             s = notify.get_settings(db)
         if not notify.smtp_ready(s):
             return
-        subj = f"[{s['org_name'] or 'Tedarikçi Denetim'}] CAPA mesajı: {c['title'][:80]}"
+        subj = f"[{s['org_name'] or 'AHI TPRM'}] CAPA mesajı: {c['title'][:80]}"
         body = f"{author} yazdı:\n\n{text}\n\nYanıtlamak için tedarikçi portalında CAPA kaydını açın."
         import html as _h
         notify.send_email(s, notify.parse_emails(sup["notify_emails"]), subj, body, f"<p><b>{_h.escape(author)}</b> yazdı:</p>"

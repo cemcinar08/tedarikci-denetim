@@ -1,5 +1,5 @@
 "use strict";
-/* Tedarikçi Denetim — tek sayfalık arayüz (bağımlılıksız) */
+/* AHI TPRM — tek sayfalık arayüz (bağımlılıksız) */
 
 const $app = document.getElementById("app");
 let META = null;
@@ -195,7 +195,7 @@ function authShell(html) {
   document.body.classList.add("auth");
   document.getElementById("nav").classList.add("hidden");
   document.getElementById("usermenu").classList.add("hidden");
-  $app.innerHTML = `<div class="auth-wrap"><section class="auth-side"><div class="brand"><span class="brand-mark">TD</span><div><div class="brand-name">Tedarikçi Denetim</div>
+  $app.innerHTML = `<div class="auth-wrap"><section class="auth-side"><div class="brand"><img class="brand-mark" src="/static/logo.png" alt=""><div><div class="brand-name">AHI TPRM</div>
       <div class="brand-org">${esc(ORG)}</div></div></div>
       <div class="auth-copy"><h2>Tedarikçi risk ve denetim yönetimi</h2>
         <ul><li>Denetim, bulgu ve CAPA süreçleri tek yerde</li><li>Sertifika, sözleşme ve termin takibi</li><li>Rol bazlı erişim ve işlem kaydı</li></ul></div>

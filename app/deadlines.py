@@ -110,7 +110,7 @@ def tr_date(iso: str) -> str:
 def render_digest(items: list[dict], audience: str, org: str, base_url: str = "") -> tuple[str, str, str]:
     """Saf: alıcıya gidecek toplu e-postanın konu, metin ve HTML'i. Tedarikçiye giden metinde iç bilgi yer almaz."""
     items = sorted(items, key=lambda x: (x["due"], x["supplier"], x["label"]))
-    org = org or "Tedarikçi Denetim"
+    org = org or "AHI TPRM"
     soonest = min(i["days_left"] for i in items)
     subject = f"[{org}] Hatırlatma: {len(items)} kaydın süresi yaklaşıyor (en yakını {when_text(soonest)})"
     intro = ("Aşağıdaki kayıtların süresi yaklaşıyor. Lütfen tedarikçi portalından zamanında tamamlayın."

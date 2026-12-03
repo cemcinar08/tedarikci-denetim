@@ -21,7 +21,7 @@ class _PDF(FPDF):
         self.set_auto_page_break(True, margin=16)
         self.set_margins(14, 14, 14)
         self.set_title(f"Denetim Raporu — {report['supplier']['name']}")
-        self.set_creator("Tedarikçi Denetim")
+        self.set_creator("AHI TPRM")
 
     def header(self):
         if self.page_no() == 1:

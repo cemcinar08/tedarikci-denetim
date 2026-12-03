@@ -1,4 +1,4 @@
-"""Tedarikçi Denetim Uygulaması — FastAPI sunucusu."""
+"""AHI TPRM — FastAPI sunucusu."""
 from __future__ import annotations
 
 import datetime as dt
@@ -35,7 +35,7 @@ async def lifespan(_app):
     scheduler.stop()
 
 
-app = FastAPI(title="Tedarikçi Denetim", version="2.0", lifespan=lifespan)
+app = FastAPI(title="AHI TPRM", version="2.0", lifespan=lifespan)
 app.add_middleware(auth.AuthMiddleware)
 app.include_router(auth.router)
 

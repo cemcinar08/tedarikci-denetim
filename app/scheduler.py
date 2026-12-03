@@ -192,7 +192,7 @@ def job_reminders(today: Optional[dt.date] = None) -> dict:
             text = "Aşağıdaki kayıtların süresi geçmiştir; lütfen tedarikçi portalından tamamlayın:\n\n- " + "\n- ".join(items)
             try:
                 import html as _h
-                notify.send_email(s_conf, notify.parse_emails(sup["notify_emails"]), f"[{s_conf['org_name'] or 'Tedarikçi Denetim'}] Hatırlatma: "
+                notify.send_email(s_conf, notify.parse_emails(sup["notify_emails"]), f"[{s_conf['org_name'] or 'AHI TPRM'}] Hatırlatma: "
                                   f"{len(items)} geciken kayıt", text, f"<p style='white-space:pre-wrap'>{_h.escape(text)}</p>")
                 db.execute("INSERT INTO reminders_sent (supplier_id, items, sent_at) VALUES (?,?,?)", (sid, len(items), ts))
                 sent += 1

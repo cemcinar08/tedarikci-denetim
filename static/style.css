@@ -54,8 +54,7 @@ code { background: var(--subtle); padding: 1px 4px; border-radius: 2px; }
 /* ---------- yan menü */
 .sidebar { position: fixed; inset: 0 auto 0 0; width: 236px; background: var(--side); color: var(--side-fg); display: flex; flex-direction: column; z-index: 15; }
 .sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid rgba(255, 255, 255, .07); min-height: 64px; }
-.brand-mark { width: 32px; height: 32px; border-radius: 3px; background: var(--side-accent); color: #08213f; display: inline-flex; align-items: center;
-  justify-content: center; font-weight: 700; font-size: 13px; letter-spacing: .02em; flex: none; }
+.brand-mark { width: 34px; height: 34px; border-radius: 8px; flex: none; display: block; }
 .brand-name { color: #fff; font-weight: 600; font-size: 14px; line-height: 18px; }
 .brand-org { color: var(--side-muted); font-size: 11.5px; line-height: 15px; }
 .brand-org:empty { display: none; }

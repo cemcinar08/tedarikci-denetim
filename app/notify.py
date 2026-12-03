@@ -123,7 +123,7 @@ async def test_email(body: TestEmailIn):
     if not smtp_ready(s):
         raise HTTPException(400, "Önce SMTP sunucusu ve gönderen adresini kaydedin.")
     try:
-        await asyncio.to_thread(send_email, s, parse_emails(body.to), "Tedarikçi Denetim — test e-postası",
+        await asyncio.to_thread(send_email, s, parse_emails(body.to), "AHI TPRM — test e-postası",
                                 "SMTP ayarlarınız çalışıyor.", "<p>SMTP ayarlarınız çalışıyor.</p>")
     except Exception as e:
         raise HTTPException(502, f"E-posta gönderilemedi: {type(e).__name__}: {e}")
