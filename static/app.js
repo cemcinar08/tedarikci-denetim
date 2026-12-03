@@ -159,10 +159,11 @@ async function boot() {
   const bellHtml = can("alerts:read") ? `<a class="btn icon-btn bell" href="#/alarmlar" id="bell" title="Alarmlar" aria-label="Alarmlar">${icon("bell")}<span id="bellc"></span></a>` : "";
   const who = `<div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
     <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>`;
-  um.innerHTML = `${themeButton()}<button class="icon-btn" id="pw" title="Parola değiştir" aria-label="Parola değiştir">${icon("key")}</button>
-    ${admin.length ? `<div class="acct" id="acct"><button class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false">${who}<span class="caret" aria-hidden="true">▾</span></button>
-      <div class="acct-menu hidden" id="acctMenu" role="menu"><div class="acct-head">Yönetim</div>
-      ${admin.map(([r, , ic, t]) => `<a href="#/${r}" data-route="${r}" role="menuitem">${icon(ic)}${t}</a>`).join("")}</div></div>` : `<div class="acct">${who}</div>`}
+  um.innerHTML = `${themeButton()}
+    <div class="acct" id="acct"><button class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false">${who}<span class="caret" aria-hidden="true">▾</span></button>
+      <div class="acct-menu hidden" id="acctMenu" role="menu">
+      ${admin.length ? `<div class="acct-head">Yönetim</div>${admin.map(([r, , ic, t]) => `<a href="#/${r}" data-route="${r}" role="menuitem">${icon(ic)}${t}</a>`).join("")}<div class="acct-sep"></div>` : ""}
+      <div class="acct-head">Hesabım</div><a href="#" id="pw" role="menuitem">${icon("key")}Parola değiştir</a></div></div>
     ${bellHtml}
     <button class="icon-btn" id="logout" title="Çıkış" aria-label="Çıkış">${icon("logout")}</button>`;
   const ab = document.getElementById("acctBtn"), am = document.getElementById("acctMenu");
@@ -178,7 +179,7 @@ async function boot() {
   bindTheme(um);
   if (can("alerts:read")) { refreshBell(); setInterval(refreshBell, 300000); }
   document.getElementById("logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); location.hash = "#/"; location.reload(); };
-  document.getElementById("pw").onclick = passwordForm;
+  document.getElementById("pw").onclick = (e) => { e.preventDefault(); passwordForm(); };
   applyPerms();
   // içi boş kalan menü başlıklarını gizle
   let grp = null, any = false;

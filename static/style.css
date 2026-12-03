@@ -87,6 +87,7 @@ code { background: var(--subtle); padding: 1px 4px; border-radius: 2px; }
   box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px; z-index: 60; }
 .acct-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; padding: 6px 10px 4px; }
 .acct-menu a { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 34px; border-radius: 3px; color: var(--foreground); font-weight: 500; white-space: nowrap; }
+.acct-sep { height: 1px; background: var(--border); margin: 6px 4px; }
 .acct-menu a:hover { background: var(--subtle); text-decoration: none; }
 .acct-menu a.active { background: var(--accent-bg); color: var(--accent); }
 .acct-menu a .ic { color: var(--muted); } .acct-menu a.active .ic { color: var(--accent); }
