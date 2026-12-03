@@ -101,6 +101,7 @@ const routes = [
   [/^#\/capa\/(\d+)$/, viewCapa],
   [/^#\/onaylar$/, viewApprovals],
   [/^#\/alarmlar$/, viewAlerts],
+  [/^#\/hesabim$/, viewAccount],
 ];
 
 async function router() {
@@ -162,8 +163,8 @@ async function boot() {
   um.innerHTML = `${themeButton()}
     <div class="acct" id="acct"><button class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false">${who}<span class="caret" aria-hidden="true">▾</span></button>
       <div class="acct-menu hidden" id="acctMenu" role="menu">
-      ${admin.length ? `<div class="acct-head">Yönetim</div>${admin.map(([r, , ic, t]) => `<a href="#/${r}" data-route="${r}" role="menuitem">${icon(ic)}${t}</a>`).join("")}<div class="acct-sep"></div>` : ""}
-      <div class="acct-head">Hesabım</div><a href="#" id="pw" role="menuitem">${icon("key")}Parola değiştir</a></div></div>
+      <div class="acct-head">Hesabım</div><a href="#/hesabim" data-route="hesabim" role="menuitem">${icon("user")}Hesap bilgilerim</a><a href="#" id="pw" role="menuitem">${icon("key")}Parola değiştir</a>
+      ${admin.length ? `<div class="acct-sep"></div><div class="acct-head">Yönetim</div>${admin.map(([r, , ic, t]) => `<a href="#/${r}" data-route="${r}" role="menuitem">${icon(ic)}${t}</a>`).join("")}` : ""}</div></div>
     ${bellHtml}
     <button class="icon-btn" id="logout" title="Çıkış" aria-label="Çıkış">${icon("logout")}</button>`;
   const ab = document.getElementById("acctBtn"), am = document.getElementById("acctMenu");
@@ -241,6 +242,39 @@ function showSetup() {
   document.getElementById("sf").onsubmit = async (e) => {
     e.preventDefault();
     try { await api("/api/auth/setup", { method: "POST", body: formData(e.target) }); boot(); } catch (err) { toast(err.message); }
+  };
+}
+
+async function viewAccount() {
+  const me = await api("/api/me");
+  $app.innerHTML = `<div class="page-head"><div><h1>Hesabım</h1><div class="muted">Kendi hesap bilgileriniz. Rol ve e-posta değişikliği için yöneticinize başvurun.</div></div></div>
+  <div class="grid g2" style="align-items:start">
+    <div class="card"><h2>Profil</h2><form id="pf">
+      <label>Ad soyad</label><input name="name" value="${esc(me.name)}" minlength="2" maxlength="100" required>
+      <label style="margin-top:8px">E-posta</label><input value="${esc(me.email)}" disabled>
+      <div class="row" style="margin-top:8px"><div><label>Rol</label><input value="${esc(me.role_title)}" disabled></div>
+        ${me.supplier_name ? `<div><label>Tedarikçi</label><input value="${esc(me.supplier_name)}" disabled></div>` : ""}</div>
+      <div class="small muted" style="margin-top:10px">Hesap oluşturma: ${fmtDT(me.created_at)} · Son giriş: ${fmtDT(me.last_login_at)}</div>
+      <div class="actions" style="justify-content:flex-end;margin-top:12px"><button class="primary">Kaydet</button></div></form></div>
+    <div class="card"><h2>Parola</h2><form id="pwf">
+      <label>Mevcut parola</label><input type="password" name="current" required autocomplete="current-password">
+      <label style="margin-top:8px">Yeni parola (en az 8 karakter)</label><input type="password" name="new" minlength="8" required autocomplete="new-password">
+      <div class="small muted" style="margin-top:10px">Parola değişince diğer cihazlardaki oturumlarınız kapatılır.</div>
+      <div class="actions" style="justify-content:flex-end;margin-top:12px"><button class="primary">Parolayı değiştir</button></div></form></div>
+  </div>`;
+  document.getElementById("pf").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/me", { method: "PUT", body: formData(e.target) });
+      ME.name = r.name; e.target.name.value = r.name;
+      document.querySelector("#usermenu .who-name").textContent = r.name;
+      document.querySelector("#usermenu .avatar").textContent = initials(r.name);
+      toast("Bilgileriniz kaydedildi");
+    } catch (err) { toast(err.message); }
+  };
+  document.getElementById("pwf").onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("/api/me/password", { method: "PUT", body: formData(e.target) }); e.target.reset(); toast("Parola değiştirildi"); } catch (err) { toast(err.message); }
   };
 }
 

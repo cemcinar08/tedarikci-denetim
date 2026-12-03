@@ -1,5 +1,6 @@
 """Sprint 1: kimlik doğrulama, RBAC ve tedarikçi izolasyonu."""
 import re
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -140,3 +141,22 @@ def test_password_hashing():
     assert h.startswith("scrypt$") and "gizli" not in h
     assert auth.verify_password("gizli-parola", h) and not auth.verify_password("x", h)
     assert not auth.verify_password("x", "bozuk")
+
+
+def test_clean_name():
+    from app.auth import clean_name
+    assert clean_name("  Cem   Çınar ") == "Cem Çınar"
+    for bad in ("", " ", "a", "12345", "x" * 101):
+        with pytest.raises(ValueError):
+            clean_name(bad)
+
+
+def test_update_own_profile(admin, login):
+    admin.post("/api/users", json={"name": "Denetçi", "email": "d@x.com", "role": "auditor", "password": PW})
+    d = login("d@x.com")
+    r = d.put("/api/me", json={"name": "  Ayşe  Yılmaz ", "role": "admin", "email": "hack@x.com"})
+    assert r.status_code == 200 and r.json()["name"] == "Ayşe Yılmaz"
+    me = d.get("/api/me").json()
+    assert me["name"] == "Ayşe Yılmaz" and me["role"] == "auditor" and me["email"] == "d@x.com" and me["last_login_at"]
+    assert d.put("/api/me", json={"name": "1"}).status_code == 422
+    assert admin.get("/api/me").json()["name"] != "Ayşe Yılmaz"          # yalnızca kendi kaydı

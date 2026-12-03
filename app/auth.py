@@ -45,7 +45,7 @@ ROLES: dict[str, dict] = {
 # (yöntem, yol deseni, gereken yetki). None = giriş yapmış herkes. Sıra önemlidir; ilk eşleşen kullanılır.
 _R = r"[^/]+"
 PERMS: list[tuple[str, str, Optional[str]]] = [
-    ("GET", r"/api/me", None), ("PUT", r"/api/me/password", None), ("GET", r"/api/meta", None),
+    ("GET", r"/api/me", None), ("PUT", r"/api/me", None), ("PUT", r"/api/me/password", None), ("GET", r"/api/meta", None),
     ("GET", r"/api/summary", "summary:read"), ("GET", r"/api/dashboard", "summary:read"),
     # tedarikçiler
     ("GET", r"/api/suppliers", "supplier:read"), ("GET", rf"/api/suppliers/{_R}", "supplier:read"),
@@ -454,7 +454,38 @@ def me():
         with get_db() as db:
             s = db.execute("SELECT name FROM suppliers WHERE id=?", (u["supplier_id"],)).fetchone()
         out["supplier_name"] = s[0] if s else None
+    if u.get("id"):
+        with get_db() as db:
+            r = db.execute("SELECT created_at, last_login_at FROM users WHERE id=?", (u["id"],)).fetchone()
+        if r:
+            out["created_at"], out["last_login_at"] = r[0], r[1]
     return out
+
+
+def clean_name(name) -> str:
+    """Ad soyad: baş/son boşluklar atılır, iç boşluklar teke indirilir; 2-100 karakter, en az bir harf."""
+    n = " ".join(str(name or "").split())
+    if not 2 <= len(n) <= 100 or not any(ch.isalpha() for ch in n):
+        raise ValueError("Ad soyad 2-100 karakter olmalı ve harf içermeli.")
+    return n
+
+
+class ProfileIn(BaseModel):
+    name: str
+
+
+@router.put("/api/me")
+def update_profile(body: ProfileIn):
+    """Kullanıcı yalnızca kendi adını değiştirebilir (e-posta ve rol yönetici işidir)."""
+    u = current_user()
+    try:
+        name = clean_name(body.name)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    with get_db() as db:
+        db.execute("UPDATE users SET name=? WHERE id=?", (name, u["id"]))
+        log("user.profile_updated", "user", u["id"], detail={"name": name}, db=db)
+    return {"ok": True, "name": name}
 
 
 class PasswordIn(BaseModel):
