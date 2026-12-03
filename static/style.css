@@ -319,3 +319,23 @@ input[readonly], select:disabled { background: var(--muted-bg); }
 
 .ai-sug { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 6px; background: var(--muted-bg); font-size: 13px; }
 input:disabled, select:disabled, textarea:disabled { background: var(--subtle); color: var(--muted); cursor: not-allowed; }
+
+/* bildirim özeti */
+.bellwrap { position: relative; display: flex; }
+.bellpop { position: absolute; top: calc(100% + 6px); right: -40px; width: 360px; max-width: calc(100vw - 24px); background: var(--background); border: 1px solid var(--border);
+  border-radius: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.14); z-index: 60; white-space: normal; }
+.bellpop::before { content: ""; position: absolute; top: -8px; left: 0; right: 0; height: 8px; }
+.bp-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.bp-list { max-height: 360px; overflow-y: auto; }
+.bp-item { display: flex; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); color: var(--foreground); }
+.bp-item:hover { background: var(--subtle); text-decoration: none; }
+.bp-item:not(.unread) { opacity: .62; }
+.bp-item.unread .bp-title { font-weight: 600; }
+.bp-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--muted); }
+.bp-dot.sev-kritik { background: #b42318; } .bp-dot.sev-yüksek { background: #d92d20; } .bp-dot.sev-orta { background: #dc8a06; } .bp-dot.sev-bilgi { background: #1f5fae; }
+.bp-body { display: flex; flex-direction: column; min-width: 0; }
+.bp-title { font-size: 13px; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bp-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.bp-empty { padding: 18px 14px; color: var(--muted); font-size: 13px; }
+.bp-foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; }
+.bp-foot a { font-size: 13px; font-weight: 500; }

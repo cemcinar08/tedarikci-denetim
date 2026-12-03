@@ -64,10 +64,10 @@ EVENT_TITLES = {
     "finding.created": "Yeni bulgu", "finding.status_changed": "Bulgu durumu değişti", "capa.created": "CAPA açıldı",
     "capa.submitted": "CAPA onaya gönderildi", "capa.approved": "CAPA onaylandı", "capa.rejected": "CAPA reddedildi",
     "capa.commented": "CAPA'ya mesaj", "audit.completed": "Denetim tamamlandı", "assessment.sent": "Öz-değerlendirme gönderildi",
-    "assessment.submitted": "Öz-değerlendirme cevaplandı", "alert.created": "Alarm", "test": "Test bildirimi",
+    "assessment.submitted": "Öz-değerlendirme cevaplandı", "alert.created": "Yeni bildirim", "test": "Test bildirimi",
 }
 SEV_EMOJI = {"kritik": "🔴", "yüksek": "🟠", "orta": "🟡", "düşük": "⚪", "bilgi": "🔵"}
-LINKS = {"finding": "#/bulgular", "capa": "#/capa/{id}", "audit": "#/denetim/{id}", "alert": "#/alarmlar"}
+LINKS = {"finding": "#/bulgular", "capa": "#/capa/{id}", "audit": "#/denetim/{id}", "alert": "#/bildirimler"}
 
 
 def summarize_event(body: dict, base_url: Optional[str] = None) -> dict:

@@ -100,7 +100,7 @@ const routes = [
   [/^#\/capa$/, viewCapaList],
   [/^#\/capa\/(\d+)$/, viewCapa],
   [/^#\/onaylar$/, viewApprovals],
-  [/^#\/alarmlar$/, viewAlerts],
+  [/^#\/(?:bildirimler|alarmlar)$/, viewAlerts],
   [/^#\/hesabim$/, viewAccount],
 ];
 
@@ -113,9 +113,9 @@ async function router() {
   document.body.classList.remove("nav-open");
   document.querySelectorAll("#acctMenu a").forEach((a) => a.classList.toggle("active", a.dataset.route === top));
   const act = document.querySelector("#nav a.active") || document.querySelector("#acctMenu a.active");
-  document.getElementById("crumb").textContent = act ? act.textContent.trim() : top === "alarmlar" ? "Alarmlar" : "";
+  document.getElementById("crumb").textContent = act ? act.textContent.trim() : ["bildirimler", "alarmlar"].includes(top) ? "Bildirimler" : "";
   const bell = document.getElementById("bell");
-  if (bell) bell.classList.toggle("on", top === "alarmlar");
+  if (bell) bell.classList.toggle("on", ["bildirimler", "alarmlar"].includes(top));
   for (const [re, fn] of routes) {
     const m = h.match(re);
     if (m) {
@@ -157,7 +157,8 @@ async function boot() {
   um.classList.remove("hidden");
   const admin = [["kullanicilar", "user:manage", "users", "Kullanıcılar"], ["kayitlar", "auditlog:read", "history", "İşlem Kayıtları"],
     ["ayarlar", "settings:manage", "gear", "Ayarlar"]].filter((x) => can(x[1]));
-  const bellHtml = can("alerts:read") ? `<a class="btn icon-btn bell" href="#/alarmlar" id="bell" title="Alarmlar" aria-label="Alarmlar">${icon("bell")}<span id="bellc"></span></a>` : "";
+  const bellHtml = can("alerts:read") ? `<div class="bellwrap" id="bellwrap"><a class="btn icon-btn bell" href="#/bildirimler" id="bell" aria-label="Bildirimler" aria-haspopup="true">${icon("bell")}<span id="bellc"></span></a>
+      <div class="bellpop hidden" id="bellpop" role="dialog" aria-label="Son bildirimler"></div></div>` : "";
   const who = `<div class="who"><div class="who-name">${esc(ME.name)}</div><div class="who-role">${esc(ME.role_title)}${ME.supplier_name ? " · " + esc(ME.supplier_name) : ""}</div></div>
     <span class="avatar" aria-hidden="true">${esc(initials(ME.name))}</span>`;
   um.innerHTML = `${themeButton()}
@@ -178,7 +179,7 @@ async function boot() {
   document.getElementById("menuBtn").onclick = (e) => { e.stopPropagation(); document.body.classList.toggle("nav-open"); };
   document.querySelector(".shell").addEventListener("click", () => document.body.classList.remove("nav-open"));
   bindTheme(um);
-  if (can("alerts:read")) { refreshBell(); setInterval(refreshBell, 300000); }
+  if (can("alerts:read")) { refreshBell(); setInterval(refreshBell, 300000); bindBellPopover(); }
   document.getElementById("logout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }); location.hash = "#/"; location.reload(); };
   applyPerms();
   // içi boş kalan menü başlıklarını gizle
@@ -2246,7 +2247,7 @@ async function pendingAssessments() {
 }
 
 
-// ================================================================ ALARMLAR & ZAMANLAYICI
+// ================================================================ BİLDİRİMLER & ZAMANLAYICI
 async function refreshBell() {
   try { const r = await api("/api/alerts?unread=true&limit=1"); const el = document.getElementById("bellc"); if (el) { el.textContent = r.unread || ""; el.className = r.unread ? "nav-count" : ""; } } catch { /* sessiz */ }
 }
@@ -2254,16 +2255,48 @@ const ALERT_SEV = { kritik: "b-crit", yüksek: "b-bad", orta: "b-warn", bilgi: "
 const alertLink = (a) => ({ scan: `#/tarama/${a.entity_id}`, capa: `#/capa/${a.entity_id}`, audit: `#/denetim/${a.entity_id}`, contract: `#/tedarikci/${a.supplier_id}/sozlesmeler`,
   evidence: `#/tedarikci/${a.supplier_id}/belgeler` }[a.entity] || (a.supplier_id ? `#/tedarikci/${a.supplier_id}` : "#/"));
 
+// Zilin üzerine gelince son bildirimlerin özeti; tıklanan bildirim okundu sayılır ve ilgili kayda gidilir.
+const relTime = (d) => {
+  const m = Math.round((Date.now() - new Date(d + "Z")) / 60000);
+  return m < 1 ? "şimdi" : m < 60 ? `${m} dk önce` : m < 1440 ? `${Math.round(m / 60)} sa önce` : m < 10080 ? `${Math.round(m / 1440)} gün önce` : fmtDate(d.slice(0, 10));
+};
+function bindBellPopover() {
+  const wrap = document.getElementById("bellwrap"), pop = document.getElementById("bellpop");
+  let tOpen, tClose, seq = 0;
+  const hide = () => { clearTimeout(tOpen); pop.classList.add("hidden"); };
+  const show = async () => {
+    const my = ++seq;
+    pop.innerHTML = `<div class="bp-empty">Yükleniyor…</div>`; pop.classList.remove("hidden");
+    let r;
+    try { r = await api("/api/alerts?limit=6"); } catch { pop.innerHTML = `<div class="bp-empty">Bildirimler alınamadı.</div>`; return; }
+    if (my !== seq || pop.classList.contains("hidden")) return;
+    pop.innerHTML = `<div class="bp-head"><b>Bildirimler</b><span class="small muted">${r.unread ? `${r.unread} okunmamış` : "Tümü okundu"}</span></div>
+      ${r.items.length ? `<div class="bp-list">${r.items.map((a) => `<a class="bp-item${a.read_at ? "" : " unread"}" href="${alertLink(a)}" data-id="${a.id}">
+        <span class="bp-dot sev-${esc(a.severity)}"></span><span class="bp-body"><span class="bp-title">${esc(a.title)}</span>
+        <span class="bp-meta">${esc(a.supplier_name || a.kind || "")} · ${relTime(a.created_at)}</span></span></a>`).join("")}</div>` : `<div class="bp-empty">Bildirim yok.</div>`}
+      <div class="bp-foot">${r.unread ? `<button class="sm ghost" id="bpra">Tümünü okundu yap</button>` : "<span></span>"}<a href="#/bildirimler">Tümünü gör →</a></div>`;
+    pop.querySelectorAll(".bp-item").forEach((a) => a.addEventListener("click", () => { hide(); api(`/api/alerts/${a.dataset.id}/read`, { method: "POST" }).then(refreshBell).catch(() => {}); }));
+    pop.querySelector('a[href="#/bildirimler"]').addEventListener("click", hide);
+    const ra = pop.querySelector("#bpra");
+    if (ra) ra.onclick = async (e) => { e.stopPropagation(); await api("/api/alerts/read-all", { method: "POST" }); refreshBell(); show(); };
+  };
+  // fareyle: kısa gecikmeyle aç/kapat; dokunmatik cihazda zile dokunmak sayfaya gider
+  wrap.addEventListener("pointerenter", (e) => { if (e.pointerType !== "mouse") return; clearTimeout(tClose); if (pop.classList.contains("hidden")) tOpen = setTimeout(show, 150); });
+  wrap.addEventListener("pointerleave", (e) => { if (e.pointerType !== "mouse") return; clearTimeout(tOpen); tClose = setTimeout(hide, 250); });
+  wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  document.getElementById("bell").addEventListener("click", hide);
+}
+
 async function viewAlerts() {
   const only = store.get("alerts.unread", false);
   const r = await api(`/api/alerts?unread=${only}`);
-  $app.innerHTML = `<div class="page-head"><div><h1>Alarmlar</h1><div class="muted">Sürekli izleme, gecikmeler, sertifika ve sözleşme bitişleri, otomatik planlamalar</div></div>
+  $app.innerHTML = `<div class="page-head"><div><h1>Bildirimler</h1><div class="muted">Sürekli izleme, gecikmeler, sertifika ve sözleşme bitişleri, otomatik planlamalar</div></div>
     <div class="actions"><label class="te-small"><input type="checkbox" id="ou" ${only ? "checked" : ""}> Yalnızca okunmamış</label><button id="ra">Tümünü okundu yap</button></div></div>
-    <div class="card flush">${r.items.length ? `<table><thead><tr><th>Önem</th><th>Alarm</th><th>Tür</th><th>Tedarikçi</th><th>Zaman</th><th></th></tr></thead><tbody>
+    <div class="card flush">${r.items.length ? `<table><thead><tr><th>Önem</th><th>Bildirim</th><th>Tür</th><th>Tedarikçi</th><th>Zaman</th><th></th></tr></thead><tbody>
     ${r.items.map((a) => `<tr style="${a.read_at ? "opacity:.6" : ""}"><td><span class="badge ${ALERT_SEV[a.severity] || ""}">${esc(a.severity)}</span></td>
       <td><a href="${alertLink(a)}" data-rd="${a.id}"><b>${esc(a.title)}</b></a>${a.detail ? `<div class="small muted">${esc(a.detail)}</div>` : ""}</td>
       <td class="small">${esc(a.kind)}</td><td class="small">${esc(a.supplier_name || "—")}</td><td class="small">${fmtDT(a.created_at + "Z")}</td>
-      <td>${a.read_at ? "" : `<button class="sm ghost" data-rd2="${a.id}">Okundu</button>`}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Alarm yok.</div>`}</div>`;
+      <td>${a.read_at ? "" : `<button class="sm ghost" data-rd2="${a.id}">Okundu</button>`}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Bildirim yok.</div>`}</div>`;
   document.getElementById("ou").onchange = (e) => { store.set("alerts.unread", e.target.checked); router(); };
   document.getElementById("ra").onclick = () => api("/api/alerts/read-all", { method: "POST" }).then(() => { refreshBell(); router(); });
   $app.querySelectorAll("[data-rd]").forEach((a) => a.addEventListener("click", () => api(`/api/alerts/${a.dataset.rd}/read`, { method: "POST" }).then(refreshBell)));
